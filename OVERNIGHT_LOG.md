@@ -5,8 +5,8 @@
 Session in progress on branch `overnight/lunar-build`.
 
 - Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3, M3.4.
-- Current task: Milestone 3 complete; run the Milestone 3 self-audit, then start M4.1 fused pixel ops.
-- Build / CTest: M3.4 checkpoint `d3c5e29`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 287/287 CTest entries, including golden PSNR tests.
+- Current task: Milestone 3 audit complete; M4.1 fused pixel ops is next.
+- Build / CTest: M3.4 + audit checkpoint `7fac99b`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 287/287 CTest entries, including golden PSNR tests.
 - Golden Frame PSNR: `lunar_cli --run-golden-tests` passes four analytic scenes at ≥45 dB; `--render-frame` writes PNG; `tests/golden` participates in CTest.
 - REA findings: no AE rule recovered; M2 import fidelity remains bounded as documented in `docs/RESEARCH_NOTES.md`.
 - Next step: audit Milestone 3 for architecture/precision/warning/scope issues, then implement M4.1 fused pixel ops and `.meta.json` descriptors.
@@ -227,3 +227,14 @@ Session in progress on branch `overnight/lunar-build`.
 - Documented the runner, fixture format, environment overrides, and boundaries in `docs/GOLDEN_FRAME_RUNNER.md`.
 - macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 287/287.
 - Known boundary: golden references use the raw `LUNARGF1` format rather than PNG/EXR references; EXR output, full OCIO config/ODT baking, and adapterless CI skipping remain future work.
+
+### 2026-11-30 14:55 CST — Milestone 3 self-audit
+
+- Architecture: `lunar_core` contains zero Dawn/WebGPU/Qt/FFmpeg/ONNX/OCIO or platform-GPU headers. `lunar_gpu` talks to the GPU only through Dawn C API + WGSL; no raw Metal/DXGI/Vulkan calls exist. `libpng` is linked only into `lunar_cli_options`, not the core or GPU library. Shaders are pure WGSL under `shaders/`.
+- Precision: timeline conversion uses exact `TimeTicks` with checked frame conversion in the CLI; GPU targets are `RGBA16Float`/`RGBA32Float`; display encoding happens once at the OCIODisplay node.
+- Readback policy: the only `GetConstMappedRange` call is in `RenderExecutor`, which is explicitly documented as a headless/export-only synchronous executor. Interactive playback does not use it. CLI exports and golden tests are the permitted consumers per `AGENT.md`.
+- Warnings/tests: macOS arm64 Debug and Release builds with `-j 6` have zero warnings; both CTest runs pass 287/287. `lunar_cli --run-golden-tests` passes four analytic scenes; `--render-frame` writes a valid RGBA8 PNG.
+- Scope: M3.4 added only the CLI render/golden surface, PNG I/O, fixtures, and tests. No M4.1 color effects, media decode, text/shape rasterization, 3D, ML, or plugin execution was implemented.
+- Findings: no CRITICAL or HIGH issues inside the documented M3 boundary. Medium/low boundaries are explicitly documented: fixed colorimetric ACEScg→sRGB rather than full OCIO config/ODT, nearest-neighbour sampling only, raw `LUNARGF1` golden references rather than PNG/EXR references, SDR display clamping, and no adapterless CLI success path.
+- Hardening: unit GPU device tests now skip cleanly when no adapter/backend is available; the headless executor carries an explicit no-interactive-readback contract.
+- Audit result: Milestone 3 is complete and internally consistent with the documented boundaries.

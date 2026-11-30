@@ -2,8 +2,16 @@
 
 #include "lunar/gpu/device.hpp"
 
+#include <memory>
+#include <stdexcept>
+
 TEST_CASE("Headless Dawn device initializes", "[gpu][device]") {
-    const auto device = lunar::gpu::GpuDevice::create_headless();
+    std::unique_ptr<lunar::gpu::GpuDevice> device;
+    try {
+        device = lunar::gpu::GpuDevice::create_headless();
+    } catch (const std::exception&) {
+        SKIP("no Dawn GPU adapter is available");
+    }
 
     REQUIRE(device != nullptr);
     REQUIRE(device->instance() != nullptr);
@@ -32,7 +40,12 @@ TEST_CASE("Headless device honors an explicit backend", "[gpu][device]") {
         SUCCEED("no native backend configured for this platform");
         return;
     }
-    const auto device = lunar::gpu::GpuDevice::create_headless(native_backend);
+    std::unique_ptr<lunar::gpu::GpuDevice> device;
+    try {
+        device = lunar::gpu::GpuDevice::create_headless(native_backend);
+    } catch (const std::exception&) {
+        SKIP("the requested Dawn backend is unavailable");
+    }
 
     REQUIRE(device != nullptr);
     REQUIRE(device->info().backend == native_backend);

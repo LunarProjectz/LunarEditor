@@ -31,6 +31,10 @@ struct RenderReadback {
 /// TexturePool and shader directory must outlive it. Render calls are not
 /// thread-safe. Deferred nodes are rejected; no pixels are fabricated for
 /// unsupported content.
+///
+/// This class performs a synchronous CPU readback and is intended only for
+/// exports and Golden Frame tests. Interactive playback must use a future
+/// render path that never calls mapAsync/GetMappedRange.
 class RenderExecutor {
 public:
     [[nodiscard]] static std::unique_ptr<RenderExecutor> create(
