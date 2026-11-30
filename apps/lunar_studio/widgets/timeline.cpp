@@ -38,9 +38,9 @@ namespace {
 using namespace lunar;
 using namespace lunar::ui;
 
-constexpr int kTopBarHeight = 24;      // Timecode + Time ruler + Work area
+constexpr int kTopBarHeight = 26;      // Timecode + Time ruler + Work area
 constexpr int kColHeaderHeight = 20;   // Column headers
-constexpr int kHeaderTotal = kTopBarHeight + kColHeaderHeight; // 44px
+constexpr int kHeaderTotal = kTopBarHeight + kColHeaderHeight; // 46px
 constexpr int kTimelineRowHeight = 21; // Compact AE row height (>40,000px scroll range at 2,005 layers)
 constexpr int kScrollbarWidth = 14;
 constexpr auto kColumnsSettingsKey = "workspace/timelineColumns";
@@ -887,9 +887,9 @@ struct TimelineWidget::Impl final : QObject {
         const int split = trackStart();
         const int rEdge = rightEdge();
 
-        // Top bar background (y = 0..kTopBarHeight)
-        p.fillRect(0, 0, view.width(), kTopBarHeight, kBgRecessed);
-        p.setPen(kBorderPanel);
+        // Top bar background (y = 0..kTopBarHeight, seamless #323232 AE 2026 surface)
+        p.fillRect(0, 0, view.width(), kTopBarHeight, kBgPanel);
+        p.setPen(kBorderDivider);
         p.drawLine(0, kTopBarHeight - 1, view.width(), kTopBarHeight - 1);
 
         // Blue AE Timecode + Frame readout on left
@@ -932,7 +932,7 @@ struct TimelineWidget::Impl final : QObject {
         // Time Ruler (split..rEdge, y=0..kTopBarHeight)
         p.save();
         p.setClipRect(split, 0, std::max(0, rEdge - split), kTopBarHeight);
-        p.fillRect(split, 0, rEdge - split, kTopBarHeight, kBgRecessed);
+        p.fillRect(split, 0, rEdge - split, kTopBarHeight, kBgPanel);
 
         const TimeTicks span = std::max<TimeTicks>(1, viewEnd - viewStart);
         const double fps = std::max(1.0, comp->frame_rate.value());
@@ -971,12 +971,12 @@ struct TimelineWidget::Impl final : QObject {
             }
         }
 
-        // Work Area Bar along bottom of top ruler (y = 17..23)
+        // Work Area Bar along bottom of top ruler (AE #635f57 bar + #629ef2 bracket caps)
         const int waL = std::clamp(timeToX(comp->work_area_start), split, rEdge);
         const int waR = std::clamp(timeToX(comp->work_area_end), split, rEdge);
-        p.fillRect(waL, 18, std::max(4, waR - waL), 5, QColor("#4d4d4d"));
-        p.fillRect(waL, 17, 6, 7, kAccentBlue);
-        p.fillRect(std::max(waL + 6, waR - 6), 17, 6, 7, kAccentBlue);
+        p.fillRect(waL, kTopBarHeight - 7, std::max(4, waR - waL), 5, QColor("#635f57"));
+        p.fillRect(waL, kTopBarHeight - 8, 6, 7, kAccentBlue);
+        p.fillRect(std::max(waL + 6, waR - 6), kTopBarHeight - 8, 6, 7, kAccentBlue);
 
         // CTI Playhead handle in ruler
         const int ctiX = timeToX(session.playhead());
@@ -996,10 +996,10 @@ struct TimelineWidget::Impl final : QObject {
         }
         p.restore();
 
-        // Column header strip (y = kTopBarHeight .. kHeaderTotal)
+        // Column header strip (y = kTopBarHeight .. kHeaderTotal, seamless #323232)
         const int hy = kTopBarHeight;
-        p.fillRect(0, hy, view.width(), kColHeaderHeight, QColor("#2a2a2a"));
-        p.setPen(kBorderPanel);
+        p.fillRect(0, hy, view.width(), kColHeaderHeight, kBgPanel);
+        p.setPen(kBorderDivider);
         p.drawLine(0, kHeaderTotal - 1, view.width(), kHeaderTotal - 1);
 
         p.setFont(uiSmall);
@@ -1035,7 +1035,7 @@ struct TimelineWidget::Impl final : QObject {
                    Qt::AlignVCenter | Qt::AlignLeft, "Parent & Link");
 
         // Column separators
-        p.setPen(kBorderPanel);
+        p.setPen(kBorderDivider);
         for (int c : {kColLock, kColName, kCol3D, kColMode, kColMatte, kColParent}) {
             const int dx = colRight(c);
             p.drawLine(dx, hy, dx, kHeaderTotal - 1);
@@ -1177,24 +1177,20 @@ struct TimelineWidget::Impl final : QObject {
         drawSwitch(kColAdj, IconId::Adjustment, (layer.kind == LayerKind::Adjustment), kTextPrimary);
         drawSwitch(kCol3D, IconId::Layer3D, layer.three_d, kAccentBlue);
 
-        // Mode dropdown cell
+        // Flat borderless AE dropdown cell (matches ref0_graph1 — no heavy box chrome per row)
         p.setFont(uiSmall);
         const auto drawDropdownCell = [&](int col, const QString& text, bool active) {
-            const QRect cr(colLeft(col) + 2, y + 2, widths[static_cast<std::size_t>(col)] - 4, kTimelineRowHeight - 4);
-            p.fillRect(cr, QColor("#282828"));
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QColor("#3c3c3c"));
-            p.drawRect(cr.adjusted(0, 0, -1, -1));
-            p.setPen(active ? kTextPrimary : kTextMuted);
+            const QRect cr(colLeft(col) + 2, y + 1, widths[static_cast<std::size_t>(col)] - 4, kTimelineRowHeight - 2);
+            p.setPen(active ? kTextPrimary : kTextSecondary);
             const QString el = p.fontMetrics().elidedText(text, Qt::ElideRight, std::max(10, cr.width() - 12));
             p.drawText(cr.adjusted(4, 0, -10, 0), Qt::AlignVCenter | Qt::AlignLeft, el);
-            // Tiny downward triangle
+            // Subtle AE downward micro-chevron
             p.setPen(Qt::NoPen);
-            p.setBrush(kTextMuted);
+            p.setBrush(QColor("#7a7a7a"));
             QPolygonF tri;
-            const int tx = cr.right() - 6;
+            const int tx = cr.right() - 5;
             const int ty = cr.center().y();
-            tri << QPointF(tx - 2.5, ty - 1.5) << QPointF(tx + 2.5, ty - 1.5) << QPointF(tx, ty + 2.0);
+            tri << QPointF(tx - 2.0, ty - 1.0) << QPointF(tx + 2.0, ty - 1.0) << QPointF(tx, ty + 2.0);
             p.drawPolygon(tri);
             p.setBrush(Qt::NoBrush);
         };
@@ -1232,14 +1228,18 @@ struct TimelineWidget::Impl final : QObject {
                 }
             }
         }
-        const QRect pr(px + 16, y + 2, std::max(20, colRight(kColParent) - px - 18), kTimelineRowHeight - 4);
-        p.fillRect(pr, QColor("#282828"));
+        const QRect pr(px + 16, y + 1, std::max(20, colRight(kColParent) - px - 18), kTimelineRowHeight - 2);
+        p.setPen(is_valid_entity_id(layer.parent_id) ? kTextPrimary : kTextSecondary);
+        p.drawText(pr.adjusted(2, 0, -10, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                   p.fontMetrics().elidedText(parentText, Qt::ElideRight, std::max(8, pr.width() - 12)));
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor("#7a7a7a"));
+        QPolygonF ptri;
+        const int ptx = pr.right() - 5;
+        const int pty = pr.center().y();
+        ptri << QPointF(ptx - 2.0, pty - 1.0) << QPointF(ptx + 2.0, pty - 1.0) << QPointF(ptx, pty + 2.0);
+        p.drawPolygon(ptri);
         p.setBrush(Qt::NoBrush);
-        p.setPen(QColor("#3c3c3c"));
-        p.drawRect(pr.adjusted(0, 0, -1, -1));
-        p.setPen(is_valid_entity_id(layer.parent_id) ? kTextPrimary : kTextMuted);
-        p.drawText(pr.adjusted(4, 0, -4, 0), Qt::AlignVCenter | Qt::AlignLeft,
-                   p.fontMetrics().elidedText(parentText, Qt::ElideRight, std::max(8, pr.width() - 8)));
 
         // Temporal Layer Duration Bar (when Graph Editor is hidden)
         if (!graphVisible && rEdge > split) {
@@ -1419,8 +1419,8 @@ struct TimelineWidget::Impl final : QObject {
             p.drawLine(0, y + kTimelineRowHeight - 1, graphVisible ? split : rEdge, y + kTimelineRowHeight - 1);
         }
 
-        // Vertical column hairlines
-        p.setPen(kBorderPanel);
+        // Vertical column hairlines (ultra-subtle AE dividers)
+        p.setPen(kBorderDivider);
         for (int c : {kColLock, kColName, kCol3D, kColMode, kColMatte, kColParent}) {
             const int dx = colRight(c);
             p.drawLine(dx, kHeaderTotal, dx, view.height());

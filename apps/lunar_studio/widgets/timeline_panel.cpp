@@ -27,13 +27,13 @@ QWidget* makeTimelinePanel(StudioSession& session)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Top AE Composition Tab Strip + Search + Graph Editor toggle (22px compact chrome)
+    // Top AE 2026 Composition Tab Strip + Rounded Pill Search + Graph Editor toggle
     auto* topBar = new QWidget(panel);
     topBar->setObjectName("timeline-top-strip");
     topBar->setFixedHeight(kTabHeight + 2);
-    topBar->setStyleSheet("QWidget#timeline-top-strip { background: #262626; border-bottom: 1px solid #1d1d1d; }");
+    topBar->setStyleSheet("QWidget#timeline-top-strip { background: #282828; border-bottom: 1px solid #242424; }");
     auto* topLayout = new QHBoxLayout(topBar);
-    topLayout->setContentsMargins(2, 0, 6, 0);
+    topLayout->setContentsMargins(0, 0, 6, 0);
     topLayout->setSpacing(4);
 
     auto* compTabs = new QTabBar(topBar);
@@ -47,18 +47,20 @@ QWidget* makeTimelinePanel(StudioSession& session)
 
     auto* search = new QLineEdit(topBar);
     search->setObjectName("timeline-search");
+    search->setProperty("aeSearch", true);
     search->setAccessibleName("Filter timeline layers");
     search->setPlaceholderText("Search");
     search->setClearButtonEnabled(true);
     search->setFixedWidth(156);
-    search->setFixedHeight(18);
+    search->setFixedHeight(19);
     topLayout->addWidget(search);
 
     auto* graphBtn = new QToolButton(topBar);
     graphBtn->setObjectName("timeline-graph-toggle");
+    graphBtn->setProperty("aeFlat", true);
     graphBtn->setAccessibleName("Graph Editor");
-    graphBtn->setToolTip("Graph Editor — Toggle integrated Value/Speed Graph (Shift+F3)");
-    graphBtn->setIcon(makeIcon(IconId::GraphEditor, 14));
+    graphBtn->setToolTip("Graph Editor \u2014 Toggle integrated Value/Speed Graph (Shift+F3)");
+    graphBtn->setIcon(makeIcon(IconId::GraphEditor, 14, kTextSecondary, kAccentBlue));
     graphBtn->setIconSize(QSize(14, 14));
     graphBtn->setCheckable(true);
     graphBtn->setFixedSize(22, 18);
@@ -66,9 +68,11 @@ QWidget* makeTimelinePanel(StudioSession& session)
 
     auto* fitZoomBtn = new QToolButton(topBar);
     fitZoomBtn->setObjectName("timeline-fit-zoom");
+    fitZoomBtn->setProperty("aeFlat", true);
     fitZoomBtn->setToolTip("Fit entire composition duration");
-    fitZoomBtn->setText("Fit");
-    fitZoomBtn->setFixedHeight(18);
+    fitZoomBtn->setIcon(makeIcon(IconId::FitAll, 12, kTextSecondary));
+    fitZoomBtn->setIconSize(QSize(12, 12));
+    fitZoomBtn->setFixedSize(20, 18);
     topLayout->addWidget(fitZoomBtn);
 
     layout->addWidget(topBar);
@@ -80,13 +84,13 @@ QWidget* makeTimelinePanel(StudioSession& session)
     timeline->setGraphWidget(graph);
     layout->addWidget(timeline, 1);
 
-    // Bottom AE Timeline Footer Strip (20px) — Mountain Zoom Slider + Status
+    // Bottom AE 2026 Timeline Footer Strip (22px, seamless #323232)
     auto* footer = new QWidget(panel);
     footer->setObjectName("timeline-footer");
     footer->setFixedHeight(kTimelineFooterHeight);
-    footer->setStyleSheet("QWidget#timeline-footer { background: #262626; border-top: 1px solid #1d1d1d; }");
+    footer->setStyleSheet("QWidget#timeline-footer { background: #323232; border-top: 1px solid #242424; }");
     auto* footLayout = new QHBoxLayout(footer);
-    footLayout->setContentsMargins(6, 0, 8, 0);
+    footLayout->setContentsMargins(8, 0, 10, 0);
     footLayout->setSpacing(6);
 
     auto* zoomOutLbl = new QLabel("\u25b4", footer);
@@ -166,7 +170,7 @@ QWidget* makeTimelinePanel(StudioSession& session)
         const auto comp = session.snapshot();
         if (!comp || comp->duration <= 0)
             return;
-        // Exponential zoom: 0 => full duration, 100 => ~12 frames
+        // Exponential zoom: 0 => full duration, 100 => ~8 frames
         const double frac = static_cast<double>(val) / 100.0;
         const double minSpan = static_cast<double>(std::max<lunar::TimeTicks>(
             lunar::ticks_from_frame(8, comp->frame_rate), 1));

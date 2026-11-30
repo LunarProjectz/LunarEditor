@@ -7,32 +7,32 @@
 
 namespace lunar::ui {
 
-// After Effects 2026 Dark Neutral Palette (sampled directly from reference screenshots).
-inline const QColor kBgWindow("#1d1d1d");        // Recessed gutters, panel separators, outer chrome
-inline const QColor kBgPanel("#323232");         // Primary flat panel background
-inline const QColor kBgRecessed("#262626");      // Header bars, inactive tabs, control strips, input wells
-inline const QColor kBgInput("#1d1d1d");         // Search boxes, numeric wells, dropdown fields
+// After Effects 2026 Dark Neutral Palette (sampled directly from AE 2026 reference captures).
+inline const QColor kBgWindow("#1d1d1d");        // 2-3px panel gutters & recessed outer frame
+inline const QColor kBgPanel("#323232");         // Primary seamless AE panel & chrome surface
+inline const QColor kBgRecessed("#282828");      // Inactive tabs & subtle recessed strips
+inline const QColor kBgInput("#1e1e1e");         // Rounded search pills, active numeric edit wells
 inline const QColor kBgTrackArea("#393939");     // Timeline work-area track canvas
 inline const QColor kBgTrackOutside("#2e2e2e");  // Timeline outside work-area shading
 inline const QColor kBgGraphCanvas("#3f3f3f");   // Graph editor active canvas
-inline const QColor kBgRowEven("#323232");       // Alternating row background (even)
-inline const QColor kBgRowOdd("#2d2d2d");        // Alternating row background (odd)
-inline const QColor kBgRowSelected("#434343");   // Selected layer / item row highlight
-inline const QColor kBgPropRow("#2b2b2b");       // Expanded property child row
+inline const QColor kBgRowEven("#323232");       // Alternating row background (even - AE seamless)
+inline const QColor kBgRowOdd("#303030");        // Alternating row background (odd - ultra-subtle 2-step)
+inline const QColor kBgRowSelected("#505050");   // Selected layer / item row highlight (AE #545454)
+inline const QColor kBgPropRow("#313131");       // Expanded property child row
 inline const QColor kBgHover("#3d3d3d");         // Subtle interactive hover state
 inline const QColor kBgPressed("#222222");       // Active press state
-inline const QColor kBgViewer("#1d1d1d");        // Comp viewer surround
+inline const QColor kBgViewer("#0e0e0e");        // Comp viewer pure-dark matte surround
 
 // Hairlines & Borders
 inline const QColor kBorderPanel("#1d1d1d");
 inline const QColor kBorderDivider("#262626");
-inline const QColor kBorderControl("#484848");
+inline const QColor kBorderControl("#464646");
 inline const QColor kBorderSubtle("#3c3c3c");
 inline const QColor kBorderGrid("#505050");
-inline const QColor kBorderGridMinor("#454545");
+inline const QColor kBorderGridMinor("#464646");
 
 // Interactive Accents
-inline const QColor kAccentBlue("#629ef2");      // AE signature active blue (timecode, scrub values, active tab bar, CTI)
+inline const QColor kAccentBlue("#629ef2");      // AE signature active blue (timecode, scrub values, active focus, CTI)
 inline const QColor kAccentBlueBright("#7cb2ff");
 inline const QColor kAccentBlueMuted("#3b5d8a");
 inline const QColor kAccentBlueFill("#29476b");
@@ -41,8 +41,8 @@ inline const QColor kKeyframeSelected("#629ef2");
 inline const QColor kKeyframeDefault("#c9c9c9");
 
 // Typography
-inline const QColor kTextPrimary("#ebebeb");
-inline const QColor kTextSecondary("#c8c8c8");
+inline const QColor kTextPrimary("#e8e8e8");
+inline const QColor kTextSecondary("#c6c6c6");
 inline const QColor kTextMuted("#909090");
 inline const QColor kTextDisabled("#636363");
 
@@ -67,9 +67,9 @@ inline LayerLabelPalette layerLabelForKind(LayerKind kind)
 {
     switch (kind) {
     case LayerKind::Solid:
-        return {QColor("#7f3a33"), QColor("#994941"), QColor("#c45b50"), "Red"};
+        return {QColor("#7e3a32"), QColor("#994941"), QColor("#c45b50"), "Red"};
     case LayerKind::Null:
-        return {QColor("#7f3a33"), QColor("#994941"), QColor("#d94c42"), "Red"};
+        return {QColor("#7e3a32"), QColor("#994941"), QColor("#d94c42"), "Red"};
     case LayerKind::Adjustment:
         return {QColor("#7d6e54"), QColor("#968466"), QColor("#b8a178"), "Sandstone"};
     case LayerKind::Precomp:
@@ -98,17 +98,17 @@ inline QColor axisColor(std::size_t component)
     }
 }
 
-// Compact AE Desktop Geometry Metrics (px)
+// Compact AE 2026 Desktop Geometry Metrics (px)
 inline constexpr int kRowHeight = 19;
 inline constexpr int kHeaderHeight = 20;
 inline constexpr int kTabHeight = 22;
-inline constexpr int kToolbarHeight = 28;
+inline constexpr int kToolbarHeight = 31;
 inline constexpr int kViewerStripHeight = 24;
 inline constexpr int kGraphToolbarHeight = 22;
-inline constexpr int kTimelineFooterHeight = 20;
+inline constexpr int kTimelineFooterHeight = 22;
 inline constexpr int kFontPx = 11;
 inline constexpr int kSmallFontPx = 10;
-inline constexpr int kTimecodeFontPx = 14;
+inline constexpr int kTimecodeFontPx = 15;
 
 inline QFont uiFont(int pixelSize = kFontPx, QFont::Weight weight = QFont::Normal)
 {
@@ -131,7 +131,7 @@ inline QFont monoFont(int pixelSize = kFontPx, QFont::Weight weight = QFont::Nor
 #elif defined(Q_OS_WIN)
     QFont font(QStringLiteral("Consolas"));
 #else
-    QFont font(QStringLiteral("Monospace"));
+    QFont font;
 #endif
     font.setPixelSize(pixelSize);
     font.setWeight(weight);

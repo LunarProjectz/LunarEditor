@@ -25,7 +25,7 @@ class MiniPreviewSwatch final : public QWidget {
 public:
     explicit MiniPreviewSwatch(QWidget* parent = nullptr) : QWidget(parent)
     {
-        setFixedSize(64, 42);
+        setFixedSize(54, 54);
     }
 
     void setCompInfo(int w, int h, bool isComp)
@@ -40,24 +40,24 @@ protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
-        p.fillRect(rect(), kBgInput);
-        p.setPen(kBorderControl);
+        p.fillRect(rect(), QColor("#141414"));
+        p.setPen(QColor("#252525"));
         p.drawRect(rect().adjusted(0, 0, -1, -1));
 
-        // Miniature aspect-accurate thumbnail emblem
+        // Miniature aspect-accurate thumbnail emblem centered in dark AE square swatch
         const double aspect = (compW_ > 0 && compH_ > 0) ? static_cast<double>(compW_) / static_cast<double>(compH_) : (16.0 / 9.0);
-        int rw = 52;
+        int rw = 44;
         int rh = static_cast<int>(std::round(rw / aspect));
-        if (rh > 32) {
-            rh = 32;
+        if (rh > 36) {
+            rh = 36;
             rw = static_cast<int>(std::round(rh * aspect));
         }
         const QRect box((width() - rw) / 2, (height() - rh) / 2, rw, rh);
-        p.fillRect(box, isComp_ ? QColor("#252d38") : QColor("#382b29"));
-        p.setPen(isComp_ ? kAccentBlueMuted : QColor("#6e534e"));
+        p.fillRect(box, isComp_ ? QColor("#222933") : QColor("#302624"));
+        p.setPen(isComp_ ? QColor("#3c526e") : QColor("#5e4743"));
         p.drawRect(box.adjusted(0, 0, -1, -1));
         drawIcon(p, isComp_ ? IconId::Comp : IconId::Footage,
-                 QRectF(box.center().x() - 7, box.center().y() - 7, 14, 14),
+                 QRectF(box.center().x() - 6.5, box.center().y() - 6.5, 13, 13),
                  isComp_ ? kAccentBlue : kTextSecondary);
     }
 
@@ -89,21 +89,21 @@ QWidget* makeProjectPanel(StudioSession& session)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Top AE Asset Preview Header Card (compact 54px)
+    // Top AE 2026 Asset Preview Card (seamless #323232, matching ref5_panel3)
     auto* previewCard = new QWidget(panel);
     previewCard->setObjectName("project-preview-card");
-    previewCard->setFixedHeight(54);
-    previewCard->setStyleSheet("QWidget#project-preview-card { background: #2c2c2c; border-bottom: 1px solid #1d1d1d; }");
+    previewCard->setFixedHeight(64);
+    previewCard->setStyleSheet("QWidget#project-preview-card { background: #323232; border-bottom: 1px solid #252525; }");
     auto* cardLayout = new QHBoxLayout(previewCard);
-    cardLayout->setContentsMargins(6, 5, 6, 5);
-    cardLayout->setSpacing(8);
+    cardLayout->setContentsMargins(8, 5, 8, 5);
+    cardLayout->setSpacing(9);
 
     auto* thumb = new MiniPreviewSwatch(previewCard);
     cardLayout->addWidget(thumb);
 
     auto* metaCol = new QVBoxLayout;
-    metaCol->setContentsMargins(0, 0, 0, 0);
-    metaCol->setSpacing(1);
+    metaCol->setContentsMargins(0, 2, 0, 0);
+    metaCol->setSpacing(2);
     auto* metaName = new QLabel(previewCard);
     metaName->setProperty("role", "heading");
     auto* metaLine1 = new QLabel(previewCard);
@@ -117,18 +117,19 @@ QWidget* makeProjectPanel(StudioSession& session)
     cardLayout->addLayout(metaCol, 1);
     layout->addWidget(previewCard);
 
-    // Search bar strip
+    // Rounded pill AE Search bar on seamless #323232
     auto* searchBar = new QWidget(panel);
-    searchBar->setStyleSheet("background: #2b2b2b; border-bottom: 1px solid #1d1d1d;");
+    searchBar->setStyleSheet("background: #323232; border-bottom: 1px solid #252525;");
     auto* searchLayout = new QHBoxLayout(searchBar);
-    searchLayout->setContentsMargins(5, 3, 5, 3);
+    searchLayout->setContentsMargins(7, 4, 7, 4);
     searchLayout->setSpacing(4);
     auto* searchEdit = new QLineEdit(searchBar);
     searchEdit->setObjectName("project-search");
+    searchEdit->setProperty("aeSearch", true);
     searchEdit->setAccessibleName("Search project assets");
     searchEdit->setPlaceholderText("Search");
     searchEdit->setClearButtonEnabled(true);
-    searchEdit->setFixedHeight(19);
+    searchEdit->setFixedHeight(20);
     searchLayout->addWidget(searchEdit);
     layout->addWidget(searchBar);
 
@@ -147,37 +148,39 @@ QWidget* makeProjectPanel(StudioSession& session)
     tree->header()->setSectionResizeMode(1, QHeaderView::Interactive);
     tree->header()->setSectionResizeMode(2, QHeaderView::Interactive);
     tree->header()->setSectionResizeMode(3, QHeaderView::Interactive);
-    tree->setColumnWidth(0, 128);
-    tree->setColumnWidth(1, 68);
-    tree->setColumnWidth(2, 62);
-    tree->setColumnWidth(3, 58);
+    tree->setColumnWidth(0, 108);
+    tree->setColumnWidth(1, 78);
+    tree->setColumnWidth(2, 64);
+    tree->setColumnWidth(3, 56);
     layout->addWidget(tree, 1);
 
-    // Bottom AE Project Footer Bar (22px)
+    // Bottom AE Project Footer Bar (22px, seamless #323232)
     auto* footer = new QWidget(panel);
     footer->setObjectName("project-footer");
     footer->setFixedHeight(22);
-    footer->setStyleSheet("QWidget#project-footer { background: #262626; border-top: 1px solid #1d1d1d; }");
+    footer->setStyleSheet("QWidget#project-footer { background: #323232; border-top: 1px solid #252525; }");
     auto* footLayout = new QHBoxLayout(footer);
-    footLayout->setContentsMargins(4, 1, 6, 1);
+    footLayout->setContentsMargins(5, 1, 8, 1);
     footLayout->setSpacing(3);
 
     auto* newCompBtn = new QToolButton(footer);
     newCompBtn->setObjectName("project-new-comp");
+    newCompBtn->setProperty("aeFlat", true);
     newCompBtn->setToolTip("Create a new Composition");
-    newCompBtn->setIcon(makeIcon(IconId::NewComp, 13));
+    newCompBtn->setIcon(makeIcon(IconId::NewComp, 13, kTextSecondary));
     newCompBtn->setIconSize(QSize(13, 13));
     newCompBtn->setFixedSize(20, 18);
 
     auto* newSolidBtn = new QToolButton(footer);
     newSolidBtn->setObjectName("project-new-solid");
+    newSolidBtn->setProperty("aeFlat", true);
     newSolidBtn->setToolTip("Add Solid Layer to Active Composition");
-    newSolidBtn->setIcon(makeIcon(IconId::Solid, 13));
+    newSolidBtn->setIcon(makeIcon(IconId::Solid, 13, kTextSecondary));
     newSolidBtn->setIconSize(QSize(13, 13));
     newSolidBtn->setFixedSize(20, 18);
 
     auto* bpcLabel = new QLabel("32 bpc", footer);
-    bpcLabel->setProperty("role", "accent");
+    bpcLabel->setProperty("role", "muted");
     bpcLabel->setToolTip("Linear 32-bit float HDR GPU pipeline");
 
     auto* countLabel = new QLabel(footer);
@@ -198,13 +201,12 @@ QWidget* makeProjectPanel(StudioSession& session)
             if (comp.id == compId) {
                 thumb->setCompInfo(comp.width, comp.height, true);
                 metaName->setText(QString::fromStdString(comp.name));
-                metaLine1->setText(QString("%1 \u00d7 %2 (1.00)  \u00b7  %3 fps")
+                metaLine1->setText(QString("%1 \u00d7 %2 (1.00)")
                                        .arg(comp.width)
-                                       .arg(comp.height)
-                                       .arg(comp.frame_rate.value(), 0, 'f', 2));
-                metaLine2->setText(QString("%1  \u00b7  %2 layers  \u00b7  Linear Float")
+                                       .arg(comp.height));
+                metaLine2->setText(QString("%1, %2 fps")
                                        .arg(formatDuration(comp.duration, comp.frame_rate))
-                                       .arg(comp.layers.size()));
+                                       .arg(comp.frame_rate.value(), 0, 'f', 2));
                 return;
             }
         }

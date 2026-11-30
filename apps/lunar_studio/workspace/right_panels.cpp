@@ -23,6 +23,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace {
@@ -66,13 +67,14 @@ private:
     LayerState after_;
 };
 
+// Seamless AE 2026 section divider header on #323232 with subtle #262626 hairline
 QWidget* makeSectionHeader(const QString& title, QWidget* parent)
 {
     auto* bar = new QWidget(parent);
     bar->setFixedHeight(20);
-    bar->setStyleSheet("background: #282828; border-top: 1px solid #1d1d1d; border-bottom: 1px solid #1d1d1d;");
+    bar->setStyleSheet("background: #323232; border-top: 1px solid #262626;");
     auto* l = new QHBoxLayout(bar);
-    l->setContentsMargins(6, 0, 6, 0);
+    l->setContentsMargins(7, 2, 6, 0);
     auto* lbl = new QLabel("\u25be  " + title, bar);
     lbl->setProperty("role", "heading");
     l->addWidget(lbl);
@@ -80,6 +82,7 @@ QWidget* makeSectionHeader(const QString& title, QWidget* parent)
     return bar;
 }
 
+// Borderless AE blue/RGB scrubbable numeric field on #323232 (hover/focus reveals subtle edit box)
 ScrubbableNumberEdit* makeScrubField(double minV, double maxV, double step, const QString& suffix,
                                      const QColor& textColor, QWidget* parent)
 {
@@ -89,9 +92,12 @@ ScrubbableNumberEdit* makeScrubField(double minV, double maxV, double step, cons
     ed->setSingleStep(step);
     ed->setUnitsPerPixel(step);
     ed->setSuffix(suffix);
-    ed->setFixedHeight(19);
-    ed->setMinimumWidth(52);
-    ed->setStyleSheet(QString("QDoubleSpinBox { color: %1; background: #1d1d1d; border: 1px solid #3c3c3c; padding: 1px 4px; }")
+    ed->setFixedHeight(17);
+    ed->setMinimumWidth(46);
+    ed->setStyleSheet(QString(
+                          "QDoubleSpinBox { color: %1; background: transparent; border: 1px solid transparent; padding: 0 2px; }"
+                          "QDoubleSpinBox:hover { background: #282828; border-color: #464646; }"
+                          "QDoubleSpinBox:focus { background: #1d1d1d; border-color: #629ef2; color: #ebebeb; }")
                           .arg(textColor.name()));
     return ed;
 }
@@ -119,12 +125,12 @@ QWidget* makePropertiesPanel(StudioSession& session)
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(0);
 
-    // Selected layer header strip
+    // Selected layer header strip (seamless #323232)
     auto* header = new QWidget(panel);
-    header->setFixedHeight(24);
-    header->setStyleSheet("background: #262626; border-bottom: 1px solid #1d1d1d;");
+    header->setFixedHeight(23);
+    header->setStyleSheet("background: #323232; border-bottom: 1px solid #262626;");
     auto* hLayout = new QHBoxLayout(header);
-    hLayout->setContentsMargins(8, 0, 6, 0);
+    hLayout->setContentsMargins(8, 0, 8, 0);
     hLayout->setSpacing(6);
     auto* swatch = new QLabel(header);
     swatch->setFixedSize(9, 9);
@@ -132,9 +138,8 @@ QWidget* makePropertiesPanel(StudioSession& session)
     layerTitle->setProperty("role", "heading");
     auto* resetBtn = new QToolButton(header);
     resetBtn->setObjectName("properties-reset-transform");
+    resetBtn->setProperty("aeLink", true);
     resetBtn->setText("Reset");
-    resetBtn->setStyleSheet("QToolButton { color: #629ef2; background: transparent; border: 0; padding: 0 4px; }"
-                            "QToolButton:hover { color: #8cbcff; }");
     hLayout->addWidget(swatch);
     hLayout->addWidget(layerTitle, 1);
     hLayout->addWidget(resetBtn);
@@ -145,16 +150,16 @@ QWidget* makePropertiesPanel(StudioSession& session)
     scroll->setFrameShape(QFrame::NoFrame);
     auto* body = new QWidget;
     auto* bodyLayout = new QVBoxLayout(body);
-    bodyLayout->setContentsMargins(0, 0, 0, 8);
+    bodyLayout->setContentsMargins(0, 0, 0, 6);
     bodyLayout->setSpacing(0);
 
     bodyLayout->addWidget(makeSectionHeader("Transform", body));
 
     auto* gridHost = new QWidget(body);
     auto* grid = new QGridLayout(gridHost);
-    grid->setContentsMargins(8, 6, 8, 6);
+    grid->setContentsMargins(8, 4, 8, 5);
     grid->setHorizontalSpacing(6);
-    grid->setVerticalSpacing(4);
+    grid->setVerticalSpacing(2);
 
     auto* anchorX = makeScrubField(-50000, 50000, 1.0, "", kAxisX, gridHost);
     auto* anchorY = makeScrubField(-50000, 50000, 1.0, "", kAxisY, gridHost);
@@ -185,12 +190,12 @@ QWidget* makePropertiesPanel(StudioSession& session)
     grid->setColumnStretch(2, 1);
     bodyLayout->addWidget(gridHost);
 
-    // Quick Align inside Properties (matches AE 2026 Properties panel in ref5_panel3 / ref6_panel4!)
+    // Quick Align inside Properties (matches AE 2026 Properties panel)
     bodyLayout->addWidget(makeSectionHeader("Align", body));
     auto* alignStrip = new QWidget(body);
     auto* aLayout = new QHBoxLayout(alignStrip);
-    aLayout->setContentsMargins(8, 5, 8, 5);
-    aLayout->setSpacing(4);
+    aLayout->setContentsMargins(8, 3, 8, 4);
+    aLayout->setSpacing(3);
     const std::array<std::pair<IconId, StudioSession::AlignOp>, 6> alignButtons{{
         {IconId::AlignLeft, StudioSession::AlignOp::Left},
         {IconId::AlignCenterH, StudioSession::AlignOp::CenterH},
@@ -201,9 +206,10 @@ QWidget* makePropertiesPanel(StudioSession& session)
     }};
     for (const auto& [iconId, op] : alignButtons) {
         auto* btn = new QToolButton(alignStrip);
-        btn->setIcon(makeIcon(iconId, 14));
-        btn->setIconSize(QSize(14, 14));
-        btn->setFixedSize(24, 22);
+        btn->setProperty("aeFlat", true);
+        btn->setIcon(makeIcon(iconId, 13, kTextSecondary));
+        btn->setIconSize(QSize(13, 13));
+        btn->setFixedSize(22, 20);
         QObject::connect(btn, &QToolButton::clicked, &session, [&session, op] { session.alignSelectedLayers(op); });
         aLayout->addWidget(btn);
     }
@@ -214,12 +220,13 @@ QWidget* makePropertiesPanel(StudioSession& session)
     bodyLayout->addWidget(makeSectionHeader("Compositing", body));
     auto* compBox = new QWidget(body);
     auto* cGrid = new QGridLayout(compBox);
-    cGrid->setContentsMargins(8, 5, 8, 5);
+    cGrid->setContentsMargins(8, 4, 8, 4);
     cGrid->setHorizontalSpacing(6);
-    cGrid->setVerticalSpacing(4);
+    cGrid->setVerticalSpacing(3);
     auto* blendLbl = new QLabel("Blend Mode", compBox);
     blendLbl->setProperty("role", "muted");
     auto* blendCombo = new QComboBox(compBox);
+    blendCombo->setProperty("aeFlat", true);
     blendCombo->addItems({"Normal", "Add", "Multiply", "Screen", "Overlay", "Soft Light",
                           "Hard Light", "Difference", "Exclusion", "Color Dodge", "Linear Dodge",
                           "Darken", "Lighten", "Silhouette Alpha", "Stencil Alpha"});
@@ -389,6 +396,7 @@ QWidget* makePropertiesPanel(StudioSession& session)
     return panel;
 }
 
+// Authentic AE 2026 Preview panel (matches ref3_panel1)
 QWidget* makePreviewPanel(StudioSession& session)
 {
     auto* panel = new QWidget;
@@ -397,14 +405,16 @@ QWidget* makePreviewPanel(StudioSession& session)
     layout->setContentsMargins(8, 6, 8, 6);
     layout->setSpacing(6);
 
-    // Transport button strip (matches AE Preview panel)
+    // Centered crisp flat transport strip
     auto* transport = new QHBoxLayout;
     transport->setSpacing(3);
+    transport->addStretch(1);
     const auto makeBtn = [panel](IconId id, const QString& objName, const QString& tip, bool checkable = false) {
         auto* btn = new QToolButton(panel);
         btn->setObjectName(objName);
+        btn->setProperty("aeFlat", true);
         btn->setToolTip(tip);
-        btn->setIcon(makeIcon(id, 14));
+        btn->setIcon(makeIcon(id, 14, kTextSecondary, kAccentBlue));
         btn->setIconSize(QSize(14, 14));
         btn->setCheckable(checkable);
         btn->setFixedSize(26, 22);
@@ -431,19 +441,50 @@ QWidget* makePreviewPanel(StudioSession& session)
 
     auto* infoGrid = new QGridLayout;
     infoGrid->setHorizontalSpacing(8);
-    infoGrid->setVerticalSpacing(3);
-    auto* tcLbl = new QLabel("0:00:00:00", panel);
-    tcLbl->setProperty("role", "accent");
+    infoGrid->setVerticalSpacing(4);
+
+    auto* shortcutLbl = new QLabel("Shortcut:", panel);
+    shortcutLbl->setProperty("role", "muted");
+    auto* shortcutCombo = new QComboBox(panel);
+    shortcutCombo->setProperty("aeFlat", true);
+    shortcutCombo->addItems({"Spacebar", "Numpad 0"});
+
+    auto* cacheCheck = new QCheckBox("Cache Before Playback", panel);
+    cacheCheck->setChecked(true);
+
+    auto* rangeLbl = new QLabel("Range:", panel);
+    rangeLbl->setProperty("role", "muted");
+    auto* rangeCombo = new QComboBox(panel);
+    rangeCombo->setProperty("aeFlat", true);
+    rangeCombo->addItems({"Work Area", "Entire Duration"});
+
+    auto* playFromLbl = new QLabel("Play From:", panel);
+    playFromLbl->setProperty("role", "muted");
+    auto* playFromCombo = new QComboBox(panel);
+    playFromCombo->setProperty("aeFlat", true);
+    playFromCombo->addItems({"Current Time", "Start of Range"});
+
+    auto* fpsLblKey = new QLabel("Frame Rate:", panel);
+    fpsLblKey->setProperty("role", "muted");
     auto* fpsLbl = new QLabel("24.00 fps", panel);
     fpsLbl->setProperty("role", "muted");
-    auto* rangeLbl = new QLabel("Work Area", panel);
-    rangeLbl->setProperty("role", "muted");
-    infoGrid->addWidget(new QLabel("Time:", panel), 0, 0);
-    infoGrid->addWidget(tcLbl, 0, 1);
-    infoGrid->addWidget(new QLabel("Frame Rate:", panel), 1, 0);
-    infoGrid->addWidget(fpsLbl, 1, 1);
-    infoGrid->addWidget(new QLabel("Range:", panel), 2, 0);
-    infoGrid->addWidget(rangeLbl, 2, 1);
+
+    auto* tcLblKey = new QLabel("Timecode:", panel);
+    tcLblKey->setProperty("role", "muted");
+    auto* tcLbl = new QLabel("0:00:00:00", panel);
+    tcLbl->setProperty("role", "accent");
+
+    infoGrid->addWidget(shortcutLbl, 0, 0, Qt::AlignRight);
+    infoGrid->addWidget(shortcutCombo, 0, 1);
+    infoGrid->addWidget(cacheCheck, 1, 1);
+    infoGrid->addWidget(rangeLbl, 2, 0, Qt::AlignRight);
+    infoGrid->addWidget(rangeCombo, 2, 1);
+    infoGrid->addWidget(playFromLbl, 3, 0, Qt::AlignRight);
+    infoGrid->addWidget(playFromCombo, 3, 1);
+    infoGrid->addWidget(fpsLblKey, 4, 0, Qt::AlignRight);
+    infoGrid->addWidget(fpsLbl, 4, 1);
+    infoGrid->addWidget(tcLblKey, 5, 0, Qt::AlignRight);
+    infoGrid->addWidget(tcLbl, 5, 1);
     infoGrid->setColumnStretch(1, 1);
     layout->addLayout(infoGrid);
     layout->addStretch(1);
@@ -462,7 +503,7 @@ QWidget* makePreviewPanel(StudioSession& session)
                                   session.playing() ? kAccentBlue : kTextPrimary));
         if (const auto comp = session.snapshot()) {
             tcLbl->setText(formatTC(session.playhead(), comp->frame_rate));
-            fpsLbl->setText(QString("%1 fps (GPU Real-Time)").arg(comp->frame_rate.value(), 0, 'f', 2));
+            fpsLbl->setText(QString("%1 fps").arg(comp->frame_rate.value(), 0, 'f', 2));
         }
     };
     QObject::connect(&session, &StudioSession::playbackChanged, panel, sync);
@@ -472,18 +513,20 @@ QWidget* makePreviewPanel(StudioSession& session)
     return panel;
 }
 
+// Compact AE 2026 Align panel (matches ref6_panel4)
 QWidget* makeAlignPanel(StudioSession& session)
 {
     auto* panel = new QWidget;
     panel->setObjectName("align-panel");
     auto* layout = new QVBoxLayout(panel);
-    layout->setContentsMargins(8, 6, 8, 6);
-    layout->setSpacing(6);
+    layout->setContentsMargins(8, 5, 8, 5);
+    layout->setSpacing(5);
 
     auto* targetRow = new QHBoxLayout;
     auto* lbl = new QLabel("Align Layers to:", panel);
     lbl->setProperty("role", "muted");
     auto* targetCombo = new QComboBox(panel);
+    targetCombo->setProperty("aeFlat", true);
     targetCombo->addItem("Composition");
     targetRow->addWidget(lbl);
     targetRow->addWidget(targetCombo, 1);
@@ -502,10 +545,11 @@ QWidget* makeAlignPanel(StudioSession& session)
     for (const auto& [iconId, objName, tip, op] : defs) {
         auto* btn = new QToolButton(panel);
         btn->setObjectName(objName);
+        btn->setProperty("aeFlat", true);
         btn->setToolTip(tip);
-        btn->setIcon(makeIcon(iconId, 15));
-        btn->setIconSize(QSize(15, 15));
-        btn->setFixedSize(28, 24);
+        btn->setIcon(makeIcon(iconId, 14, kTextSecondary));
+        btn->setIconSize(QSize(14, 14));
+        btn->setFixedSize(26, 22);
         QObject::connect(btn, &QToolButton::clicked, &session, [&session, op] { session.alignSelectedLayers(op); });
         row->addWidget(btn);
     }
@@ -515,44 +559,69 @@ QWidget* makeAlignPanel(StudioSession& session)
     return panel;
 }
 
+// Classic AE 2026 2-column RGBA + XY Info panel (matches ref6_panel4)
 QWidget* makeInfoPanel(StudioSession& session)
 {
     auto* panel = new QWidget;
     panel->setObjectName("info-panel");
     auto* grid = new QGridLayout(panel);
-    grid->setContentsMargins(8, 6, 8, 6);
+    grid->setContentsMargins(10, 5, 10, 5);
     grid->setHorizontalSpacing(10);
     grid->setVerticalSpacing(2);
 
+    const auto makeMuted = [panel](const QString& txt) {
+        auto* l = new QLabel(txt, panel);
+        l->setProperty("role", "muted");
+        return l;
+    };
+
+    auto* rVal = makeMuted("--");
+    auto* gVal = makeMuted("--");
+    auto* bVal = makeMuted("--");
+    auto* aVal = makeMuted("--");
+    auto* xVal = makeMuted("0.0");
+    auto* yVal = makeMuted("0.0");
     auto* compLbl = new QLabel(panel);
-    compLbl->setProperty("role", "heading");
+    compLbl->setProperty("role", "muted");
     auto* frameLbl = new QLabel(panel);
     frameLbl->setProperty("role", "accent");
-    auto* layersLbl = new QLabel(panel);
-    layersLbl->setProperty("role", "muted");
-    auto* pipeLbl = new QLabel("Dawn WebGPU \u00b7 Linear Float HDR (Zero Readback)", panel);
-    pipeLbl->setProperty("role", "muted");
 
-    grid->addWidget(new QLabel("Comp:", panel), 0, 0);
-    grid->addWidget(compLbl, 0, 1);
-    grid->addWidget(new QLabel("Playhead:", panel), 1, 0);
-    grid->addWidget(frameLbl, 1, 1);
-    grid->addWidget(new QLabel("Layers:", panel), 2, 0);
-    grid->addWidget(layersLbl, 2, 1);
-    grid->addWidget(new QLabel("Pipeline:", panel), 3, 0);
-    grid->addWidget(pipeLbl, 3, 1);
+    grid->addWidget(makeMuted("R:"), 0, 0);
+    grid->addWidget(rVal, 0, 1);
+    grid->addWidget(makeMuted("X:"), 0, 2);
+    grid->addWidget(xVal, 0, 3);
+
+    grid->addWidget(makeMuted("G:"), 1, 0);
+    grid->addWidget(gVal, 1, 1);
+    grid->addWidget(makeMuted("Y:"), 1, 2);
+    grid->addWidget(yVal, 1, 3);
+
+    grid->addWidget(makeMuted("B:"), 2, 0);
+    grid->addWidget(bVal, 2, 1);
+    grid->addWidget(makeMuted("Comp:"), 2, 2);
+    grid->addWidget(compLbl, 2, 3);
+
+    grid->addWidget(makeMuted("A:"), 3, 0);
+    grid->addWidget(aVal, 3, 1);
+    grid->addWidget(makeMuted("TC:"), 3, 2);
+    grid->addWidget(frameLbl, 3, 3);
+
     grid->setColumnStretch(1, 1);
+    grid->setColumnStretch(3, 2);
     grid->setRowStretch(4, 1);
 
-    const auto sync = [&session, compLbl, frameLbl, layersLbl] {
+    const auto sync = [&session, xVal, yVal, compLbl, frameLbl] {
         if (const auto comp = session.snapshot()) {
-            compLbl->setText(QString("%1 (%2\u00d7%3)").arg(QString::fromStdString(comp->name)).arg(comp->width).arg(comp->height));
-            frameLbl->setText(QString("%1  (Frame %2)")
-                                  .arg(formatTC(session.playhead(), comp->frame_rate))
-                                  .arg(frame_from_ticks(session.playhead(), comp->frame_rate)));
-            layersLbl->setText(QString("%1 total  \u00b7  %2 selected")
-                                   .arg(comp->layers.size())
-                                   .arg(session.selectedLayers().size()));
+            compLbl->setText(QString("%1\u00d7%2").arg(comp->width).arg(comp->height));
+            frameLbl->setText(formatTC(session.playhead(), comp->frame_rate));
+            const auto it = std::ranges::find(comp->layers, session.selectedLayer(), &LayerState::id);
+            if (it != comp->layers.end()) {
+                const auto v = evaluate_property_value_only(it->transform.position, session.playhead());
+                if (const auto* p = std::get_if<glm::dvec3>(&v)) {
+                    xVal->setText(QString::number(p->x, 'f', 1));
+                    yVal->setText(QString::number(p->y, 'f', 1));
+                }
+            }
         }
     };
     QObject::connect(&session, &StudioSession::sceneChanged, panel, sync);
@@ -562,6 +631,7 @@ QWidget* makeInfoPanel(StudioSession& session)
     return panel;
 }
 
+// Seamless AE 2026 Effects & Presets panel (matches ref4_panel2)
 QWidget* makeEffectsPresetsPanel(StudioSession& session, QLineEdit*& searchOut)
 {
     auto* panel = new QWidget;
@@ -571,15 +641,16 @@ QWidget* makeEffectsPresetsPanel(StudioSession& session, QLineEdit*& searchOut)
     layout->setSpacing(0);
 
     auto* searchWrap = new QWidget(panel);
-    searchWrap->setStyleSheet("background: #2b2b2b; border-bottom: 1px solid #1d1d1d;");
+    searchWrap->setStyleSheet("background: #323232; border-bottom: 1px solid #252525;");
     auto* sLayout = new QHBoxLayout(searchWrap);
-    sLayout->setContentsMargins(5, 3, 5, 3);
+    sLayout->setContentsMargins(7, 4, 7, 4);
     searchOut = new QLineEdit(searchWrap);
     searchOut->setObjectName("effects-search");
+    searchOut->setProperty("aeSearch", true);
     searchOut->setAccessibleName("Search effects and presets");
-    searchOut->setPlaceholderText("Search effects & presets");
+    searchOut->setPlaceholderText("Search");
     searchOut->setClearButtonEnabled(true);
-    searchOut->setFixedHeight(19);
+    searchOut->setFixedHeight(20);
     sLayout->addWidget(searchOut);
     layout->addWidget(searchWrap);
 

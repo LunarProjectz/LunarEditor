@@ -115,13 +115,12 @@ void applyQaState(QMainWindow& window, const QString& mode)
             proj->show();
             proj->raise();
         }
+        if (auto* prev = window.findChild<QDockWidget*>("Preview")) {
+            prev->show();
+        }
         if (auto* props = window.findChild<QDockWidget*>("Properties")) {
             props->show();
             props->raise();
-        }
-        if (auto* prev = window.findChild<QDockWidget*>("Preview")) {
-            prev->show();
-            prev->raise();
         }
     } else if (mode == "timeline_expanded") {
         setGraphVisibleState(graphBtn, tracks, false);

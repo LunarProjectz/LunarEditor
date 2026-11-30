@@ -28,13 +28,14 @@
 #include <QPlainTextEdit>
 #include <QSettings>
 #include <QShowEvent>
-#include <QStatusBar>
+#include <QStyle>
 #include <QTextEdit>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 
 namespace {
@@ -80,23 +81,24 @@ protected:
     }
 };
 
-// Compact 22px AE-style dock title bar with panel menu & maximize button
+// Seamless 22px AE 2026 dock header: Title + subtle hamburger menu icon right beside it
 QWidget* makeAeDockTitleBar(WorkspaceWindow& window, QDockWidget* dock, const QString& title)
 {
     auto* bar = new QWidget(dock);
     bar->setObjectName("ae-dock-titlebar");
     bar->setFixedHeight(kTabHeight);
     bar->setStyleSheet(
-        "QWidget#ae-dock-titlebar { background: #262626; border-bottom: 1px solid #1d1d1d; }"
-        "QLabel { background: transparent; color: #dcdcdc; font-weight: 500; }"
+        "QWidget#ae-dock-titlebar { background: #323232; border-bottom: 1px solid #242424; }"
+        "QLabel { background: transparent; color: #dcdcdc; font-weight: 500; font-size: 11px; }"
         "QToolButton { background: transparent; border: 0; padding: 1px; }"
-        "QToolButton:hover { background: #3a3a3a; }");
+        "QToolButton:hover { background: #3e3e3e; border-radius: 2px; }");
     auto* layout = new QHBoxLayout(bar);
-    layout->setContentsMargins(8, 0, 4, 0);
-    layout->setSpacing(4);
+    layout->setContentsMargins(10, 0, 6, 0);
+    layout->setSpacing(6);
 
     auto* lbl = new QLabel(title, bar);
-    layout->addWidget(lbl, 1);
+    lbl->setObjectName("ae-dock-title-label");
+    layout->addWidget(lbl);
 
     auto* menuBtn = new QToolButton(bar);
     menuBtn->setToolTip("Panel options");
@@ -113,6 +115,7 @@ QWidget* makeAeDockTitleBar(WorkspaceWindow& window, QDockWidget* dock, const QS
     QObject::connect(menu->addAction("Close Panel"), &QAction::triggered, dock, &QDockWidget::close);
     menuBtn->setMenu(menu);
     layout->addWidget(menuBtn);
+    layout->addStretch(1);
 
     return bar;
 }
@@ -297,78 +300,121 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     applyAfterEffectsTheme(*window);
 
     auto* session = new StudioSession(window.get());
-    const auto refreshTitle = [main = window.get(), session] {
-        if (const auto snap = session->snapshot())
-            main->setWindowTitle("LunarEditor \u2014 " + QString::fromStdString(snap->name));
-    };
-    QObject::connect(session, &StudioSession::sceneChanged, window.get(), refreshTitle);
-    refreshTitle();
 
     window->setDockOptions(QMainWindow::AllowNestedDocks | QMainWindow::AllowTabbedDocks | QMainWindow::AnimatedDocks);
     window->setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
-    window->setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
-    window->setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
 
-    // Construct all After Effects workspace panels
+    // Construct all 9 After Effects 2026 workspace panels in TopDockWidgetArea so nested splits
+    // reproduce AE's exact full-height right-hand panel rail while keeping every dock area consistent.
     auto* project = createDock(*window, "Project", "Project", makeProjectPanel(*session), Qt::TopDockWidgetArea);
-    project->setMinimumWidth(180);
+    project->setMinimumWidth(190);
 
     auto* controls = createDock(*window, "Effect Controls", "Effect Controls", makeEffectControls(*session), Qt::TopDockWidgetArea);
-    controls->setMinimumWidth(180);
+    controls->setMinimumWidth(190);
 
     auto* viewer = createDock(*window, "Comp Viewer", "Composition", makePreview(*session), Qt::TopDockWidgetArea);
-    viewer->setMinimumWidth(280);
+    viewer->setMinimumWidth(320);
 
     auto* properties = createDock(*window, "Properties", "Properties", makePropertiesPanel(*session), Qt::TopDockWidgetArea);
-    properties->setMinimumWidth(190);
-
-    auto* info = createDock(*window, "Info", "Info", makeInfoPanel(*session), Qt::TopDockWidgetArea);
+    properties->setMinimumWidth(210);
 
     auto* previewDock = createDock(*window, "Preview", "Preview", makePreviewPanel(*session), Qt::TopDockWidgetArea);
     auto* alignDock = createDock(*window, "Align", "Align", makeAlignPanel(*session), Qt::TopDockWidgetArea);
+    auto* info = createDock(*window, "Info", "Info", makeInfoPanel(*session), Qt::TopDockWidgetArea);
 
     QLineEdit* effectsSearch = nullptr;
     auto* effects = createDock(*window, "Effects & Presets", "Effects & Presets",
                                makeEffectsPresetsPanel(*session, effectsSearch), Qt::TopDockWidgetArea);
-    effects->setMinimumWidth(190);
+    effects->setMinimumWidth(210);
 
-    auto* timeline = createDock(*window, "Timeline", "Timeline", makeTimelinePanel(*session), Qt::BottomDockWidgetArea);
-    timeline->setMinimumHeight(180);
+    auto* timeline = createDock(*window, "Timeline", "Timeline", makeTimelinePanel(*session), Qt::TopDockWidgetArea);
+    timeline->setMinimumHeight(200);
 
-    // Arrange exact AE 3-column upper layout + full-width bottom Timeline:
-    // First create all horizontal & vertical splits BEFORE tabifying secondary docks!
-    // [ Project | Effect Controls ]  [ Comp Viewer ]  [ Properties | Info ]
-    //                                                  [ Preview | Align   ]
-    //                                                  [ Effects & Presets ]
-    // [                      Timeline / Integrated Graph Editor              ]
+    // Exact AE 2026 nested dock topology (matching ref2_full1 & ref7_full2):
+    // +-------------------------+----------------------------------+--------------------+
+    // | Project | Effect Ctrls  |      Composition  Penumbra       | Properties|Preview |
+    // |                         |                                  +--------------------+
+    // |                         |                                  | Align              |
+    // +-------------------------+----------------------------------+--------------------+
+    // |                                                            | Info               |
+    // |               Timeline / Integrated Graph Editor           +--------------------+
+    // |                                                            | Effects & Presets  |
+    // +------------------------------------------------------------+--------------------+
+    window->splitDockWidget(project, properties, Qt::Horizontal);
+    window->splitDockWidget(project, timeline, Qt::Vertical);
     window->splitDockWidget(project, viewer, Qt::Horizontal);
-    window->splitDockWidget(viewer, properties, Qt::Horizontal);
-    window->splitDockWidget(properties, previewDock, Qt::Vertical);
-    window->splitDockWidget(previewDock, effects, Qt::Vertical);
+    window->splitDockWidget(properties, alignDock, Qt::Vertical);
+    window->splitDockWidget(alignDock, info, Qt::Vertical);
+    window->splitDockWidget(info, effects, Qt::Vertical);
 
-    // Tabify secondary docks AFTER splits exist so Qt preserves every vertical band
+    // Tabify secondary docks AFTER all splits so Qt preserves every nested rail band
     window->tabifyDockWidget(project, controls);
-    window->tabifyDockWidget(properties, info);
-    window->tabifyDockWidget(previewDock, alignDock);
+    window->tabifyDockWidget(properties, previewDock);
 
-    // Collapse duplicate dock titlebars when a dock is tabified (tab bar already shows its title!)
-    for (auto* tabbed : {project, controls, properties, info, previewDock, alignDock}) {
-        auto* emptyTitle = new QWidget(tabbed);
+    // Collapse outer dock titlebars on tabified docks (tab bar already shows title) and Timeline (has its own AE comp tabs)
+    for (auto* collapsed : {project, controls, properties, previewDock, timeline}) {
+        auto* emptyTitle = new QWidget(collapsed);
         emptyTitle->setFixedHeight(0);
-        tabbed->setTitleBarWidget(emptyTitle);
+        collapsed->setTitleBarWidget(emptyTitle);
     }
 
     project->raise();
     properties->raise();
-    previewDock->raise();
 
-    window->resizeDocks({project, viewer, properties}, {268, 1024, 300}, Qt::Horizontal);
-    window->resizeDocks({properties, previewDock, effects}, {230, 125, 245}, Qt::Vertical);
-    window->resizeDocks({viewer, timeline}, {600, 322}, Qt::Vertical);
+    // AE 2026 proportional sizing (~16% Project | ~68% Comp Viewer | ~16% Full-Height Right Rail)
+    window->resizeDocks({project, viewer, properties}, {252, 1082, 260}, Qt::Horizontal);
+    window->resizeDocks({viewer, timeline}, {585, 360}, Qt::Vertical);
+    window->resizeDocks({properties, alignDock, info, effects}, {285, 96, 106, 420}, Qt::Vertical);
 
-    // Menu Bar (After Effects layout)
+    const std::array<QDockWidget*, 9> allDocks{
+        project, controls, viewer, properties, info, previewDock, alignDock, effects, timeline};
+
+    // Single active-panel AE blue focus outline (matches ref2_full1 / ref7_full2)
+    const auto updateFocusedDock = [allDocks](QDockWidget* active) {
+        for (auto* d : allDocks) {
+            const bool isFocused = (d == active);
+            if (d->property("focusedPanel").toBool() != isFocused) {
+                d->setProperty("focusedPanel", isFocused);
+                d->style()->unpolish(d);
+                d->style()->polish(d);
+            }
+        }
+    };
+    updateFocusedDock(viewer);
+    QObject::connect(qApp, &QApplication::focusChanged, window.get(),
+                     [main = window.get(), updateFocusedDock](QWidget*, QWidget* now) {
+                         if (!now || !main->isAncestorOf(now))
+                             return;
+                         for (QWidget* cur = now; cur && cur != main; cur = cur->parentWidget()) {
+                             if (auto* d = qobject_cast<QDockWidget*>(cur)) {
+                                 updateFocusedDock(d);
+                                 return;
+                             }
+                         }
+                     });
+
+    // Dynamic window title + AE Composition viewer title ("Composition  <compName>")
+    const auto refreshTitle = [main = window.get(), viewer, session] {
+        if (const auto snap = session->snapshot()) {
+            const QString name = QString::fromStdString(snap->name);
+            main->setWindowTitle("LunarEditor \u2014 " + name);
+            if (auto* lbl = viewer->titleBarWidget()
+                    ? viewer->titleBarWidget()->findChild<QLabel*>("ae-dock-title-label")
+                    : nullptr) {
+                lbl->setText("Composition  " + name);
+            }
+        }
+    };
+    QObject::connect(session, &StudioSession::sceneChanged, window.get(), refreshTitle);
+    refreshTitle();
+
+    // Menu Bar (native macOS menu bar so AE toolbar sits flush at top of window!)
     auto* menuBar = window->menuBar();
+#if defined(Q_OS_MACOS)
+    menuBar->setNativeMenuBar(true);
+#else
     menuBar->setNativeMenuBar(false);
+#endif
 
     auto* fileMenu = menuBar->addMenu("&File");
     QObject::connect(fileMenu->addAction("New Composition\tCtrl+N"), &QAction::triggered, session,
@@ -388,13 +434,11 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     addShortcuts(*window, *shortcutsMenu, *editMenu, *layerMenu, *animMenu, *session, timeline);
 
     auto* windowMenu = menuBar->addMenu("&Window");
-    const std::initializer_list<QDockWidget*> allDocks{
-        project, controls, viewer, properties, info, previewDock, alignDock, effects, timeline};
     for (auto* d : allDocks)
         windowMenu->addAction(d->toggleViewAction());
     windowMenu->addSeparator();
 
-    const auto applyReset = [main = window.get(), timeline, project, properties, previewDock] {
+    const auto applyReset = [main = window.get(), timeline, project, properties, viewer, updateFocusedDock] {
         main->maximizedDock = nullptr;
         main->preMaximizeLayout.clear();
         if (!main->defaultLayout.isEmpty())
@@ -405,7 +449,7 @@ std::unique_ptr<QMainWindow> makeWorkspace()
         }
         project->raise();
         properties->raise();
-        previewDock->raise();
+        updateFocusedDock(viewer);
     };
 
     auto* saveWsAct = windowMenu->addAction("Save Custom Workspace...");
@@ -439,17 +483,21 @@ std::unique_ptr<QMainWindow> makeWorkspace()
         }
     });
 
-    // Main AE Compact Icon Toolbar (28px height)
+    // Main AE 2026 Application Toolbar (31px seamless #323232 strip)
     auto* toolbar = window->addToolBar("Tools");
     toolbar->setObjectName("Workspace");
     toolbar->setMovable(false);
     toolbar->setFixedHeight(kToolbarHeight);
     toolbar->setIconSize(QSize(15, 15));
 
-    // Subtle LunarEditor brand badge on far left
-    auto* brand = new QLabel("  LUNAR  ", toolbar);
+    // Quiet AE-style rounded Lr app badge on far left
+    auto* brand = new QLabel("Lr", toolbar);
     brand->setObjectName("toolbar-brand");
-    brand->setStyleSheet("color: #629ef2; font-weight: 700; font-size: 10px; letter-spacing: 1px; background: transparent;");
+    brand->setAlignment(Qt::AlignCenter);
+    brand->setFixedSize(20, 20);
+    brand->setStyleSheet(
+        "QLabel#toolbar-brand { background: #1c2c42; color: #7cb2ff; border: 1px solid #2f4c73;"
+        " border-radius: 3px; font-weight: 700; font-size: 10px; }");
     toolbar->addWidget(brand);
     toolbar->addSeparator();
 
@@ -477,11 +525,12 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     const auto addToolBtn = [&](StudioSession::Tool t, IconId icon, const char* objName, const char* tip) {
         auto* btn = new QToolButton(toolbar);
         btn->setObjectName(objName);
+        btn->setProperty("aeTool", true);
         btn->setToolTip(tip);
-        btn->setIcon(makeIcon(icon, 15));
+        btn->setIcon(makeIcon(icon, 15, kTextSecondary, kAccentBlue));
         btn->setIconSize(QSize(15, 15));
         btn->setCheckable(true);
-        btn->setFixedSize(24, 22);
+        btn->setFixedSize(25, 23);
         QObject::connect(btn, &QToolButton::clicked, session, [session, t] { session->setActiveTool(t); });
         toolbar->addWidget(btn);
         toolButtons.insert(static_cast<int>(t), btn);
@@ -495,23 +544,24 @@ std::unique_ptr<QMainWindow> makeWorkspace()
                    toolDefs[static_cast<std::size_t>(i)].tip);
 
     // Shape tool with flyout menu (Rectangle / Ellipse / Star)
-    auto* shapeBtn = addToolBtn(StudioSession::Tool::Shape, IconId::ShapeRect, "tool-shape", "Shape Tool (Q) — Hold for Rectangle/Ellipse/Star");
+    auto* shapeBtn = addToolBtn(StudioSession::Tool::Shape, IconId::ShapeRect, "tool-shape",
+                                "Shape Tool (Q) \u2014 Hold for Rectangle/Ellipse/Star");
     shapeBtn->setPopupMode(QToolButton::MenuButtonPopup);
     shapeBtn->setFixedWidth(30);
     auto* shapeMenu = new QMenu(shapeBtn);
     QObject::connect(shapeMenu->addAction(makeIcon(IconId::ShapeRect, 14), "Rectangle Tool (Q)"), &QAction::triggered, shapeBtn,
                      [session, shapeBtn] {
-                         shapeBtn->setIcon(makeIcon(IconId::ShapeRect, 15));
+                         shapeBtn->setIcon(makeIcon(IconId::ShapeRect, 15, kTextSecondary, kAccentBlue));
                          session->setActiveTool(StudioSession::Tool::Shape);
                      });
     QObject::connect(shapeMenu->addAction(makeIcon(IconId::ShapeEllipse, 14), "Ellipse Tool (Q)"), &QAction::triggered, shapeBtn,
                      [session, shapeBtn] {
-                         shapeBtn->setIcon(makeIcon(IconId::ShapeEllipse, 15));
+                         shapeBtn->setIcon(makeIcon(IconId::ShapeEllipse, 15, kTextSecondary, kAccentBlue));
                          session->setActiveTool(StudioSession::Tool::Shape);
                      });
     QObject::connect(shapeMenu->addAction(makeIcon(IconId::ShapeStar, 14), "Star Tool (Q)"), &QAction::triggered, shapeBtn,
                      [session, shapeBtn] {
-                         shapeBtn->setIcon(makeIcon(IconId::ShapeStar, 15));
+                         shapeBtn->setIcon(makeIcon(IconId::ShapeStar, 15, kTextSecondary, kAccentBlue));
                          session->setActiveTool(StudioSession::Tool::Shape);
                      });
     shapeBtn->setMenu(shapeMenu);
@@ -521,12 +571,13 @@ std::unique_ptr<QMainWindow> makeWorkspace()
 
     toolbar->addSeparator();
 
-    // Snapping toggle button
+    // Snapping toggle button (flat AE tool style)
     auto* snapBtn = new QToolButton(toolbar);
     snapBtn->setObjectName("tool-snapping");
+    snapBtn->setProperty("aeFlat", true);
     snapBtn->setToolTip("Toggle Frame & Guide Snapping");
-    snapBtn->setIcon(makeIcon(IconId::Snap, 14));
-    snapBtn->setIconSize(QSize(14, 14));
+    snapBtn->setIcon(makeIcon(IconId::Snap, 13, kTextSecondary, kAccentBlue));
+    snapBtn->setIconSize(QSize(13, 13));
     snapBtn->setText("Snapping");
     snapBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     snapBtn->setCheckable(true);
@@ -546,7 +597,7 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     QObject::connect(session, &StudioSession::toolChanged, toolbar, syncToolButtons);
     syncToolButtons();
 
-    // Right-aligned AE Workspace Switcher Tabs (Default | Animation | Effects | Reset)
+    // Right-aligned AE 2026 Workspace Switcher Tabs (Default | Animation | Effects)
     auto* spacer = new QWidget(toolbar);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     spacer->setStyleSheet("background: transparent;");
@@ -555,14 +606,11 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     const auto makeWsBtn = [toolbar](const QString& label, const QString& objName, bool active = false) {
         auto* btn = new QToolButton(toolbar);
         btn->setObjectName(objName);
+        btn->setProperty("workspaceTab", true);
         btn->setText(label);
         btn->setCheckable(true);
         btn->setChecked(active);
-        btn->setFixedHeight(22);
-        btn->setStyleSheet(
-            "QToolButton { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 0 8px; color: #a8a8a8; }"
-            "QToolButton:hover { color: #ebebeb; background: #303030; }"
-            "QToolButton:checked { color: #ebebeb; border-bottom: 2px solid #629ef2; background: #2c2c2c; }");
+        btn->setFixedHeight(26);
         toolbar->addWidget(btn);
         return btn;
     };
@@ -581,17 +629,18 @@ std::unique_ptr<QMainWindow> makeWorkspace()
         setActiveWsBtn(wsDefault);
     });
     QObject::connect(wsAnimation, &QToolButton::clicked, window.get(),
-                     [main = window.get(), viewer, timeline, previewDock, setActiveWsBtn, wsAnimation] {
+                     [main = window.get(), viewer, timeline, previewDock, setActiveWsBtn, wsAnimation, updateFocusedDock] {
                          if (!main->defaultLayout.isEmpty())
                              main->restoreState(main->defaultLayout);
                          previewDock->raise();
-                         main->resizeDocks({viewer, timeline}, {470, 446}, Qt::Vertical);
+                         main->resizeDocks({viewer, timeline}, {465, 480}, Qt::Vertical);
                          if (auto* tracks = timeline->findChild<TimelineWidget*>("timeline-tracks"))
                              tracks->setGraphVisible(true);
                          setActiveWsBtn(wsAnimation);
+                         updateFocusedDock(timeline);
                      });
     QObject::connect(wsEffects, &QToolButton::clicked, window.get(),
-                     [main = window.get(), controls, effects, effectsSearch, setActiveWsBtn, wsEffects] {
+                     [main = window.get(), controls, effects, effectsSearch, setActiveWsBtn, wsEffects, updateFocusedDock] {
                          if (!main->defaultLayout.isEmpty())
                              main->restoreState(main->defaultLayout);
                          controls->show();
@@ -601,32 +650,18 @@ std::unique_ptr<QMainWindow> makeWorkspace()
                          if (effectsSearch)
                              effectsSearch->setFocus();
                          setActiveWsBtn(wsEffects);
+                         updateFocusedDock(effects);
                      });
 
     toolbar->addSeparator();
     auto* resetBtn = new QToolButton(toolbar);
     resetBtn->setObjectName("ws-reset-btn");
+    resetBtn->setProperty("aeFlat", true);
     resetBtn->setText("Reset");
     resetBtn->setToolTip("Reset Workspace to Default Layout");
-    resetBtn->setFixedHeight(20);
+    resetBtn->setFixedHeight(21);
     QObject::connect(resetBtn, &QToolButton::clicked, resetAct, &QAction::trigger);
     toolbar->addWidget(resetBtn);
-
-    // Compact AE Status Bar (18px)
-    window->statusBar()->setFixedHeight(20);
-    auto* statusPlay = new QLabel("Ready  \u00b7  Dawn WebGPU", window.get());
-    statusPlay->setProperty("role", "muted");
-    window->statusBar()->addWidget(statusPlay);
-    QObject::connect(session, &StudioSession::playbackChanged, statusPlay, [session, statusPlay] {
-        statusPlay->setText(session->playing() ? "Playing  \u00b7  GPU Real-Time" : "Ready  \u00b7  Dawn WebGPU");
-        statusPlay->setProperty("role", session->playing() ? "accent" : "muted");
-        statusPlay->style()->unpolish(statusPlay);
-        statusPlay->style()->polish(statusPlay);
-    });
-
-    auto* statusHints = new QLabel("P Pos  \u00b7  S Scale  \u00b7  R Rot  \u00b7  T Opacity  \u00b7  U Keys  \u00b7  F9 Easy Ease  \u00b7  ` Maximize", window.get());
-    statusHints->setProperty("role", "muted");
-    window->statusBar()->addPermanentWidget(statusHints);
 
     return window;
 }

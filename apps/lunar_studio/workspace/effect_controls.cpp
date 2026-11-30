@@ -208,9 +208,10 @@ public:
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
 
+        // Seamless #323232 AE Effect Controls header strip
         auto* headerBar = new QWidget(this);
         headerBar->setFixedHeight(22);
-        headerBar->setStyleSheet("background: #262626; border-bottom: 1px solid #1d1d1d;");
+        headerBar->setStyleSheet("background: #323232; border-bottom: 1px solid #252525;");
         auto* hLayout = new QHBoxLayout(headerBar);
         hLayout->setContentsMargins(8, 0, 8, 0);
         heading_ = new QLabel(headerBar);
@@ -344,6 +345,7 @@ private:
         row->setFlags(row->flags() & ~Qt::ItemIsDragEnabled & ~Qt::ItemIsDropEnabled);
 
         auto* strip = new QWidget(tree_);
+        strip->setStyleSheet("background: transparent;");
         auto* layout = new QHBoxLayout(strip);
         layout->setContentsMargins(2, 1, 4, 1);
         layout->setSpacing(4);
@@ -351,6 +353,7 @@ private:
         // Stopwatch icon toggles keyframing / animation on parameter
         auto* watch = new QToolButton(strip);
         watch->setObjectName("effect-param-stopwatch");
+        watch->setProperty("aeFlat", true);
         watch->setToolTip("Toggle keyframing (Stopwatch)");
         watch->setAccessibleName(title + " stopwatch");
         watch->setIcon(makeIcon(IconId::Stopwatch, 12));
@@ -361,6 +364,7 @@ private:
 
         // Keyframe diamond button at current playhead
         auto* key = new QToolButton(strip);
+        key->setProperty("aeFlat", true);
         key->setText(QStringLiteral("\u25c7"));
         key->setCheckable(true);
         key->setAccessibleName(title + " keyframe");
@@ -375,8 +379,9 @@ private:
         Refresh updateEditor;
         if (std::holds_alternative<double>(property.base_value) && descriptor.value("type") == "enum") {
             auto* field = new QComboBox(strip);
+            field->setProperty("aeFlat", true);
             field->setAccessibleName(title);
-            field->setFixedHeight(18);
+            field->setFixedHeight(17);
             for (const auto option : descriptor.value("options").toArray())
                 field->addItem(option.toString());
             layout->addWidget(field, 1);
@@ -406,15 +411,15 @@ private:
                 layout->addWidget(dial);
             }
 
+            // Borderless AE blue scrubbable numeric field (inherits theme.cpp QDoubleSpinBox rule)
             auto* field = new ScrubbableNumberEdit(strip);
             field->setAccessibleName(title);
             field->setDecimals(2);
             field->setRange(minV, maxV);
             field->setSingleStep(descriptor.value("step").toDouble(0.1));
             field->setUnitsPerPixel(field->singleStep());
-            field->setMinimumWidth(52);
-            field->setFixedHeight(18);
-            field->setStyleSheet("QDoubleSpinBox { color: #629ef2; background: #1d1d1d; border: 1px solid #3c3c3c; padding: 0 3px; }");
+            field->setMinimumWidth(50);
+            field->setFixedHeight(17);
             layout->addWidget(field);
 
             QSlider* slider = nullptr;
@@ -465,7 +470,7 @@ private:
         } else if (std::holds_alternative<glm::dvec3>(property.base_value)) {
             auto* field = new QToolButton(strip);
             field->setAccessibleName(title);
-            field->setFixedHeight(18);
+            field->setFixedHeight(17);
             layout->addWidget(field, 1);
             connect(field, &QToolButton::clicked, strip, [field, set] {
                 const auto color = QColorDialog::getColor(field->property("swatch").value<QColor>(), field);
@@ -569,10 +574,11 @@ private:
             auto* group = new QTreeWidgetItem(tree_, {QString::fromStdString(effect.name)});
             group->setIcon(0, makeIcon(IconId::Fx, 12, effect.enabled ? kAccentBlue : kTextMuted));
             group->setFlags((group->flags() | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
-            group->setBackground(0, QColor("#2a2a2a"));
-            group->setBackground(1, QColor("#2a2a2a"));
+            group->setBackground(0, QColor("#2d2d2d"));
+            group->setBackground(1, QColor("#2d2d2d"));
 
             auto* strip = new QWidget(tree_);
+            strip->setStyleSheet("background: transparent;");
             auto* layout = new QHBoxLayout(strip);
             layout->setContentsMargins(2, 1, 4, 1);
             layout->setSpacing(6);
@@ -587,9 +593,8 @@ private:
             layout->addStretch(1);
 
             auto* reset = new QToolButton(strip);
+            reset->setProperty("aeLink", true);
             reset->setText(tr("Reset"));
-            reset->setStyleSheet("QToolButton { color: #629ef2; background: transparent; border: 0; padding: 0 4px; }"
-                                 "QToolButton:hover { color: #8cbcff; }");
             reset->setEnabled(!fields.isEmpty() && !layer->locked);
             layout->addWidget(reset);
             connect(reset, &QToolButton::clicked, strip, [this, l = layer->id, e = effect.id, fields] {
