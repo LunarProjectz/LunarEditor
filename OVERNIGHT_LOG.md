@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2.
-- Current task: M1.3 is next.
-- Build / CTest: macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 170/170 CTest entries.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3.
+- Current task: Milestone 1 complete; M2.1 is next.
+- Build / CTest: macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 195/195 CTest entries.
 - Golden Frame PSNR: not applicable; no GPU/shader changes.
 - REA findings: no AE rule recovered; Hopper launch was denied by macOS Apple Events authorization. Clean-room Speed Graph/spatial/roving policies are recorded in `docs/RESEARCH_NOTES.md`.
-- Next step: implement M1.3 CommandStack, lock-free SceneSnapshot publishing, and `.lunarproj` JSON roundtrip.
+- Next step: implement M2.1 big-endian RIFX (`Egg!`) chunk reader and `.aepx` XML parser, using targeted REA only for unresolved chunk layouts.
 
 ## Session entries
 
@@ -89,3 +89,27 @@ Session in progress on branch `overnight/lunar-build`.
 - Implementation subagent wrote the full source/test set but hit the provider free-usage limit before reporting; the independent audit agent hit the same limit. Parent completed direct source review and verification.
 - Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 170/170.
 - AE-exact Speed Graph/spatial/roving behavior remains unverified due the documented REA authorization blocker.
+
+### 2026-11-29 22:45 CST — M1.3 started
+
+- Checked the task/spec boundary: CommandStack, immutable snapshot publication, and `.lunarproj` JSON are original LunarEditor behavior; no REA target is justified.
+- Subagents remain unavailable due the provider free-usage limit, so implementation proceeds directly in thin verified slices.
+
+### 2026-11-29 22:51 CST — M1.3 complete
+
+- Added CommandStack with undo/redo, redo invalidation, bounded history, failure-safe apply, and 300 ms continuous-drag coalescing.
+- Added ProjectDocument with atomic `shared_ptr<const CompState>` publication after execute/undo/redo and active-comp changes; old snapshots remain immutable.
+- Added strict schema-v1 `.lunarproj` JSON serialization for every core field, tagged PropValue alternatives, 256-sample LUTs, enums, 64-bit IDs/times, and nested scene data.
+- Added 25 Catch2 cases covering commands, snapshots/concurrent readers, exact roundtrip, high IDs/extreme times, malformed payloads, missing fields, unknown enums/tags, and validation failures.
+- RED/GREEN evidence: missing implementation sources failed configuration; a nodiscard test misuse and malformed vector payload exception type were fixed at root cause.
+- Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 195/195.
+
+### 2026-11-29 22:51 CST — Milestone 1 self-audit
+
+- Architecture: `lunar_core` contains only C++20, GLM, nlohmann/json, and standard-library dependencies; no Qt, Dawn, FFmpeg, ONNX, OpenColorIO, QuickJS, or OS GUI headers.
+- Precision: keyframe/playhead/comp times remain `TimeTicks`; floating point is confined to interpolation/evaluation intermediates and authored numeric values.
+- GPU/readback invariants: not applicable; no GPU resources, shaders, `mapAsync`, readback, Metal, DXGI, or plugin-loading code exists in core.
+- Memory/concurrency: snapshots are immutable copies published through atomic shared-pointer operations; concurrent-reader test passes.
+- Warnings/tests: Debug and Release compile policies are active; 195/195 tests pass in both.
+- Scope: no M2 importer, renderer, UI, expression runtime, or plugin host code leaked into M1.
+- Audit result: no CRITICAL or HIGH findings.

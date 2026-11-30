@@ -12,12 +12,15 @@ catch_discover_tests(lunar_unit_tests
 
 add_executable(lunar_core_tests
     core_bezier_test.cpp
+    core_command_stack_test.cpp
+    core_document_test.cpp
     core_time_test.cpp
     core_entity_id_test.cpp
     core_values_test.cpp
     core_keyframe_test.cpp
     core_scene_test.cpp
     core_project_test.cpp
+    core_project_json_test.cpp
     core_evaluator_test.cpp
     core_expression_test.cpp
     core_roving_test.cpp)
