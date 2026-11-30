@@ -4,12 +4,13 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3, M3.4, M4.1, M4.2, M4.3.
-- Current task: Milestone 4 complete; run the Milestone 4 self-audit, then start M5.1.
-- Build / CTest: M4.3 checkpoint `793d7a7`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 296/296 CTest entries.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3, M3.4, M4.1, M4.2, M4.3, M5.1.
+- Current task: M5.2 native Dawn swapchain ViewportWidget.
+- Build / CTest: M5.1 checkpoint `4270ab4`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 297/297 CTest entries.
 - Golden Frame PSNR: `lunar_cli --run-golden-tests` passes eleven analytic scenes at ≥45 dB, including every M4.3 neutral-style scene.
+- Frontend: Qt 6.12.1 workspace implemented by Codex `gpt-6.2-sol` at medium reasoning with the frontend-design skill; CODEX screenshot review found no critical defects. Screenshot: `docs/screenshots/m5.1/workspace.png`.
 - REA findings: no AE rule recovered; M2 import fidelity remains bounded and M4 parameter order/labels are clean-room.
-- Next step: audit Milestone 4, then build the M5.1 Qt workspace.
+- Next step: implement the M5.2 Dawn swapchain viewport and embedded native surface.
 
 ## Session entries
 
@@ -279,3 +280,14 @@ Session in progress on branch `overnight/lunar-build`.
 - Scope: M4.1–M4.3 implemented only fused pixel ops, compute effects, layer styles, and DAG time jitter. No media/UI/3D/ML/plugin milestone features were pulled in.
 - Findings: no CRITICAL or HIGH issues inside the documented M4 boundary. Medium/low boundaries: Half-only compute effects; Deep Glow is a separable-blur approximation rather than dual-Kawase; M4.3 golden scenes exercise neutral parameters rather than full visual output; parameter order/labels and effect formulas are clean-room; Time Jitter seed is reserved.
 - Audit result: Milestone 4 is complete and internally consistent within those documented boundaries.
+
+### 2026-11-30 21:10 CST — M5.1 complete
+
+- Upgraded Homebrew Qt 6.11.2 to Qt 6.12.1 (qtbase + qtsvg) and added `/opt/homebrew/opt/qtbase` to the macOS CMake prefix path.
+- Delegated the frontend implementation to Codex `gpt-6.2-sol` at medium reasoning with the frontend-design skill. The resulting Qt workspace has tabbed Project/Effect Controls, a central Comp Viewer with resolution/zoom/channel/transparency controls, an Effects & Presets dock with search, and a full-width Timeline with layer rows and AE-style switch chips.
+- Added an original Penumbra demo composition, a cohesive dark theme, docking/reset behavior, toolbar/status bar, and the AE shortcut map (P/S/R/T/A/U/UU/M/E/F9/Space/B/N, split/precompose).
+- Added `lunar_studio --screenshot`/`--screenshot-dir` offscreen capture at 1600×1000 and a CTest smoke gate that validates the PNG signature and dimensions.
+- Ran a CODEX review of the screenshot and source. No critical defects; the report praised the compositing-tool identity and timeline hierarchy. Fixed the High shortcut-focus issue by scoping editing actions to the viewer/timeline, and hardened screenshot sizing/validation. Timeline resize, viewer panning, and reset-after-show remain documented M5.2/M5.3 work.
+- macOS arm64 Debug and Release builds completed with Qt 6.12.1 and zero warnings; both CTest runs passed 297/297.
+- Screenshot: `docs/screenshots/m5.1/workspace.png`.
+- Known boundary: viewer uses QPainter/demo artwork, not the Dawn swapchain (M5.2); timeline/graph editing and generated Effect Controls are later milestones; Windows Qt build remains unverified.

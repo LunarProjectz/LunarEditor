@@ -8,6 +8,10 @@ endif()
 
 project(LunarEditor VERSION 0.1.0 LANGUAGES CXX)
 
+if(APPLE AND EXISTS "/opt/homebrew/opt/qtbase")
+    list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/qtbase")
+endif()
+
 include(CTest)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -25,6 +29,15 @@ add_subdirectory(libs/lunar_core)
 add_subdirectory(libs/lunar_gpu)
 add_subdirectory(libs/lunar_io_aep)
 add_subdirectory(apps/lunar_cli)
+
+find_package(Qt6 6.12 QUIET COMPONENTS Widgets)
+option(LUNAR_BUILD_STUDIO "Build the LunarEditor Qt workspace" ${Qt6Widgets_FOUND})
+if(LUNAR_BUILD_STUDIO)
+    if(NOT TARGET Qt6::Widgets)
+        find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets)
+    endif()
+    add_subdirectory(apps/lunar_studio)
+endif()
 
 if(BUILD_TESTING)
     add_subdirectory(tests/unit)
