@@ -63,6 +63,30 @@ TEST_CASE("A bare dash is rejected", "[cli]") {
     REQUIRE(options.error == "unknown option '-'");
 }
 
+TEST_CASE("Inspect accepts input and output in either order", "[cli]") {
+    const auto first = parse({"--inspect", "input.aep", "--out", "output.lunarproj"});
+    REQUIRE(first.action == lunar::cli::Action::Inspect);
+    REQUIRE(first.error.empty());
+    REQUIRE(first.input_path == "input.aep");
+    REQUIRE(first.output_path == "output.lunarproj");
+
+    const auto second = parse({"--out", "output.lunarproj", "--inspect", "input.aep"});
+    REQUIRE(second.action == lunar::cli::Action::Inspect);
+    REQUIRE(second.error.empty());
+    REQUIRE(second.input_path == "input.aep");
+    REQUIRE(second.output_path == "output.lunarproj");
+}
+
+TEST_CASE("Inspect rejects missing duplicate and unknown arguments", "[cli]") {
+    REQUIRE(parse({"--inspect"}).error == "--inspect requires a value");
+    REQUIRE(parse({"--inspect", "input.aep"}).error == "--out is required");
+    REQUIRE(parse({"--out", "output.lunarproj"}).error == "--inspect is required");
+    REQUIRE(parse({"--inspect", "a", "--inspect", "b", "--out", "c"}).error
+            == "duplicate option '--inspect'");
+    REQUIRE(parse({"--inspect", "a", "--out", "b", "extra"}).error
+            == "unexpected argument 'extra'");
+}
+
 TEST_CASE("An empty argument is rejected", "[cli]") {
     const auto options = parse({""});
 

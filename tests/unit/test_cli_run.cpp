@@ -2,7 +2,10 @@
 
 #include "cli_options.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <sstream>
 #include <span>
 #include <string>
@@ -75,6 +78,43 @@ TEST_CASE("Positional arguments return the usage exit code", "[cli][run]") {
     REQUIRE(result.exit_code == lunar::cli::kUsageError);
     REQUIRE(result.output.empty());
     REQUIRE(result.error.find("unexpected argument 'scene.lunarproj'") != std::string::npos);
+}
+
+TEST_CASE("Inspect writes a Lunar project and Import Report", "[cli][run]") {
+    const auto input = std::filesystem::path(LUNAR_PROJECT_SOURCE_DIR) / "tests/fixtures/synthetic.aepx";
+    const auto output = std::filesystem::temp_directory_path() / "lunar_cli_inspect_test.lunarproj";
+    const auto report = std::filesystem::path(output.string() + ".import-report.json");
+    std::filesystem::remove(output);
+    std::filesystem::remove(report);
+
+    const auto result = run({"--inspect", input.string(), "--out", output.string()});
+    REQUIRE(result.exit_code == lunar::cli::kSuccess);
+    REQUIRE(result.error.empty());
+    REQUIRE(std::filesystem::exists(output));
+    REQUIRE(std::filesystem::exists(report));
+
+    std::ifstream project_file(output);
+    const std::string project_text((std::istreambuf_iterator<char>(project_file)), {});
+    REQUIRE(project_text.find("\"schema_version\": 1") != std::string::npos);
+    REQUIRE(project_text.find("fx.fused.fill") != std::string::npos);
+
+    std::ifstream report_file(report);
+    const std::string report_text((std::istreambuf_iterator<char>(report_file)), {});
+    REQUIRE(report_text.find("translated_native") != std::string::npos);
+
+    std::filesystem::remove(output);
+    std::filesystem::remove(report);
+}
+
+TEST_CASE("Inspect runtime failures return the runtime exit code", "[cli][run]") {
+    const auto missing = std::filesystem::temp_directory_path() / "lunar_cli_missing_input_20261129.aep";
+    const auto output = std::filesystem::temp_directory_path() / "lunar_cli_missing_output.lunarproj";
+    REQUIRE_FALSE(std::filesystem::exists(missing));
+
+    const auto result = run({"--inspect", missing.string(), "--out", output.string()});
+    REQUIRE(result.exit_code == lunar::cli::kRuntimeError);
+    REQUIRE(result.output.empty());
+    REQUIRE(result.error.find("lunar_cli: error:") != std::string::npos);
 }
 
 TEST_CASE("Multiple actions return the usage exit code", "[cli][run]") {

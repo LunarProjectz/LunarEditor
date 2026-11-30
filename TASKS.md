@@ -14,7 +14,7 @@
 ## Milestone 2: Binary `.aep` Importer (`libs/lunar_io_aep`)
 - [x] **M2.1** Implement big-endian RIFX (`Egg!`) chunk reader (`head`, `eflp`, `Fold`, `Item`, `Comp`, `Layr`, `tdgp`/`tdmn`/`pard`/`ldat`) + `.aepx` XML parser. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 211/211 tests (16 new parser cases + 195 prior); AE container/semantic layouts remain inferred and are documented in `docs/RESEARCH_NOTES.md`.
 - [x] **M2.2** Create `docs/AE_MATCHNAME_MAP.json` covering all 28 V1 benchmark matchNames and implement translator into `lunar::ProjectState` + Import Report. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 221/221 tests (10 new map/translator/report cases + 211 prior); all 28 mappings are JSON/C++ consistency-tested.
-- [ ] **M2.3** Wire `lunar_cli --inspect <file.aep> --out <file.lunarproj>` and verify against benchmark `.aep` test fixtures in Catch2.
+- [x] **M2.3** Wire `lunar_cli --inspect <file.aep> --out <file.lunarproj>` and verify against benchmark `.aep` test fixtures in Catch2. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 231/231 tests; end-to-end `.aep`/`.aepx` synthetic fixtures import with `.lunarproj` + Import Report output. Real AE benchmark fixtures were unavailable, so semantic binary fidelity remains explicitly unverified in `docs/RESEARCH_NOTES.md`.
 
 ## Milestone 3: Dawn GPU Engine & Render DAG (`libs/lunar_gpu`)
 - [ ] **M3.1** Initialize `dawn::webgpu_dawn` headless device, WGSL shader loader (with debug hot-reload), and `RGBA16Float`/`RGBA32Float` LRU `TexturePool`.

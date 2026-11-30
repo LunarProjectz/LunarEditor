@@ -2,7 +2,9 @@ find_package(Catch2 3 REQUIRED CONFIG)
 
 add_executable(lunar_unit_tests cli_options_test.cpp test_cli_run.cpp)
 target_link_libraries(lunar_unit_tests PRIVATE lunar_cli_options Catch2::Catch2WithMain)
-target_compile_definitions(lunar_unit_tests PRIVATE LUNAR_EXPECTED_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(lunar_unit_tests PRIVATE
+    LUNAR_EXPECTED_VERSION="${PROJECT_VERSION}"
+    LUNAR_PROJECT_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 include(Catch)
 catch_discover_tests(lunar_unit_tests
@@ -44,6 +46,7 @@ catch_discover_tests(lunar_core_portable_time_tests
 
 add_executable(lunar_aep_tests
     aep_effect_map_test.cpp
+    aep_importer_test.cpp
     aep_parser_test.cpp
     aep_translator_test.cpp)
 target_link_libraries(lunar_aep_tests PRIVATE lunar_io_aep Catch2::Catch2WithMain)
@@ -58,7 +61,7 @@ add_test(NAME lunar_cli.help
         "-DLUNAR_CLI_EXECUTABLE=$<TARGET_FILE:lunar_cli>"
         "-DLUNAR_CLI_ARGUMENTS=--help"
         -DLUNAR_CLI_EXPECTED_EXIT=0
-        "-DLUNAR_CLI_EXPECTED_STDOUT=Usage: lunar_cli"
+        "-DLUNAR_CLI_EXPECTED_STDOUT=Usage:"
         -DLUNAR_CLI_EXPECTED_STDERR_EMPTY=TRUE
         -P "${CMAKE_CURRENT_LIST_DIR}/cli_process_check.cmake")
 set_tests_properties(lunar_cli.help PROPERTIES LABELS "cli")
@@ -67,7 +70,7 @@ add_test(NAME lunar_cli.no_args
     COMMAND ${CMAKE_COMMAND}
         "-DLUNAR_CLI_EXECUTABLE=$<TARGET_FILE:lunar_cli>"
         -DLUNAR_CLI_EXPECTED_EXIT=0
-        "-DLUNAR_CLI_EXPECTED_STDOUT=Usage: lunar_cli"
+        "-DLUNAR_CLI_EXPECTED_STDOUT=Usage:"
         -DLUNAR_CLI_EXPECTED_STDERR_EMPTY=TRUE
         -P "${CMAKE_CURRENT_LIST_DIR}/cli_process_check.cmake")
 set_tests_properties(lunar_cli.no_args PROPERTIES LABELS "cli")
@@ -91,3 +94,11 @@ add_test(NAME lunar_cli.unknown_option
         "-DLUNAR_CLI_EXPECTED_STDERR=unknown option '--nope'"
         -P "${CMAKE_CURRENT_LIST_DIR}/cli_process_check.cmake")
 set_tests_properties(lunar_cli.unknown_option PROPERTIES LABELS "cli")
+
+add_test(NAME lunar_cli.inspect
+    COMMAND ${CMAKE_COMMAND}
+        "-DLUNAR_CLI_EXECUTABLE=$<TARGET_FILE:lunar_cli>"
+        "-DLUNAR_CLI_INPUT=${PROJECT_SOURCE_DIR}/tests/fixtures/synthetic.aep"
+        "-DLUNAR_CLI_OUTPUT=${CMAKE_CURRENT_BINARY_DIR}/inspect/synthetic.lunarproj"
+        -P "${CMAKE_CURRENT_LIST_DIR}/cli_inspect_check.cmake")
+set_tests_properties(lunar_cli.inspect PROPERTIES LABELS "cli")

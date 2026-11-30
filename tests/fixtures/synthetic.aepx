@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<aep version="26">
+  <project name="Synthetic Demo">
+    <comp name="Main" width="1280" height="720" frameRate="29.97">
+      <layers>
+        <layer name="Clip"/>
+      </layers>
+      <effects>
+        <effect matchName="ADBE Fill"/>
+        <effect matchName="ADBE Samurai"/>
+        <effect matchName="Unknown Effect"/>
+      </effects>
+    </comp>
+  </project>
+</aep>

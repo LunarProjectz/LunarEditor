@@ -31,6 +31,15 @@ No REA investigations have been verified. Check this file before any future REA 
 - **Verified behavioral rule:** The spec establishes big-endian RIFX with `Egg!` form type and named chunks. No AE semantic chunk layout was verified.
 - **Limitations / inferred details:** M2.1 implements original generic chunk framing and a conservative container set (`Fold`, `Item`, `Comp`, `Layr`, `tdgp`, `eflp`). Unknown/raw payloads remain preserved. Semantic property/keyframe decoding is deferred to M2.2/M2.3 and must be validated against real fixtures or repaired REA access.
 
+## M2.3 — Import fidelity boundary (inferred, not AE-verified)
+
+- **Date / task:** 2026-11-29 CST / M2.3
+- **Question:** Can real benchmark `.aep` files be semantically decoded into layers, transforms, keyframes, and effects?
+- **Target binary path:** No benchmark fixtures exist in the repository; no local target was selected.
+- **Symbol / offset:** Not applicable; no REA call was made because the Hopper authorization failure is unchanged.
+- **Verified behavioral rule:** RIFX framing and XML AST parsing are covered by synthetic tests. No AE semantic binary layout is verified.
+- **Limitations / inferred details:** The CLI importer will consume explicit XML metadata and all discoverable `pjef` effects, create a valid minimal composition when metadata is absent, and emit warnings for undecoded binary semantics. It will not claim full transform/keyframe fidelity without real fixtures or repaired REA access.
+
 ## Evidence format
 
 - **Date / task:**

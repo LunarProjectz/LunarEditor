@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2.
-- Current task: M2.3 CLI inspection/import wiring.
-- Build / CTest: M2.2 pending commit; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 221/221 CTest entries.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3.
+- Current task: Milestone 2 complete; M3.1 is next.
+- Build / CTest: macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 231/231 CTest entries.
 - Golden Frame PSNR: not applicable; no GPU/shader changes.
-- REA findings: no AE rule recovered; Hopper launch was denied by macOS Apple Events authorization. M2.1 container/semantic layouts are explicitly inferred in `docs/RESEARCH_NOTES.md`.
-- Next step: wire `lunar_cli --inspect <file.aep> --out <file.lunarproj>` and verify synthetic/real fixture import behavior.
+- REA findings: no AE rule recovered; Hopper launch was denied by macOS Apple Events authorization. M2 semantic import fidelity is limited to explicit XML metadata/effects and synthetic fixtures, documented in `docs/RESEARCH_NOTES.md`.
+- Next step: initialize the Dawn headless device, WGSL loader/hot reload, and LRU float texture pool for M3.1.
 
 ## Session entries
 
@@ -142,3 +142,28 @@ Session in progress on branch `overnight/lunar-build`.
 - Added strict Import Report JSON roundtrip serialization.
 - Added 10 Catch2 cases covering map completeness/consistency/lookup, all 28 translations, route counts, ID remapping, unsupported effects, missing layers, empty input, and report roundtrip.
 - Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 221/221.
+
+### 2026-11-29 23:05 CST — M2.3 started
+
+- No benchmark `.aep`/`.aepx` fixtures exist and REA authorization is unchanged; no duplicate REA attempt was made.
+- Import fidelity boundary is documented: explicit XML metadata and discoverable `pjef` effects will be imported; undecoded binary semantics produce warnings instead of fabricated layer/transform data.
+
+### 2026-11-30 08:21 CST — M2.3 complete
+
+- Added `lunar_io_aep` AST-to-project importer with explicit XML comp/layer/frame-rate metadata, discoverable `pjef` effects, default metadata warnings, and valid minimal project construction.
+- Extended Import Reports with warning records and JSON roundtrip.
+- Wired `lunar_cli --inspect <aep|aepx> --out <lunarproj>` with runtime exit code 1, automatic output directories, `.import-report.json` generation, and user-facing summary/errors.
+- Added 10 Catch2/CLI cases plus 2 end-to-end CTest checks for XML and synthetic RIFX fixtures. CLI help tests updated for the multiline inspect synopsis.
+- Generated and committed original synthetic `.aep`/`.aepx` fixtures and a reproducible fixture generator; no proprietary AE assets were copied.
+- Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 231/231.
+- Real benchmark `.aep` fixtures were unavailable, so full transform/keyframe import fidelity remains unverified.
+
+### 2026-11-30 08:21 CST — Milestone 2 self-audit
+
+- Architecture: `lunar_io_aep` depends only on `lunar_core`, nlohmann/json, pugixml, and the standard library; no Qt, Dawn, FFmpeg, ONNX, OpenColorIO, QuickJS, or GUI headers.
+- Safety: RIFX and XML inputs are size/depth/node bounded; XML DTD/entity declarations and UTF-16 are rejected.
+- Precision: imported project data uses core `TimeTicks`/`EntityId`; effect IDs are remapped through the global allocator.
+- GPU/readback invariants: not applicable; no GPU resources or readbacks exist in the importer.
+- Warnings/tests: Debug and Release compile policies are active; 231/231 tests pass in both.
+- Known limitation: no real AE benchmark fixtures and no REA-verified semantic binary layouts; importer warnings and research notes state this explicitly.
+- Audit result: no CRITICAL or HIGH findings within the documented import boundary.

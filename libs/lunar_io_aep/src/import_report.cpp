@@ -54,9 +54,14 @@ nlohmann::json import_report_to_json(const ImportReport& report) {
             {"message", entry.message},
         });
     }
+    auto warnings = nlohmann::json::array();
+    for (const auto& warning : report.warnings) {
+        warnings.push_back(warning);
+    }
     return {
         {"schema_version", report.schema_version},
         {"entries", std::move(entries)},
+        {"warnings", std::move(warnings)},
     };
 }
 
@@ -79,6 +84,17 @@ ImportReport import_report_from_json(const nlohmann::json& json) {
             status_from_name(read_string(entry, "status")),
             read_string(entry, "message"),
         });
+    }
+    if (json.contains("warnings")) {
+        if (!json.at("warnings").is_array()) {
+            fail("warnings must be an array");
+        }
+        for (const auto& warning : json.at("warnings")) {
+            if (!warning.is_string()) {
+                fail("warning must be a string");
+            }
+            report.warnings.push_back(warning.get<std::string>());
+        }
     }
     return report;
 }

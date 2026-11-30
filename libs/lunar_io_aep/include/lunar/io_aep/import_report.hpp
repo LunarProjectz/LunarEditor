@@ -27,6 +27,7 @@ struct ImportReportEntry {
 struct ImportReport {
     std::int32_t schema_version{1};
     std::vector<ImportReportEntry> entries;
+    std::vector<std::string> warnings;
 
     [[nodiscard]] friend bool operator==(const ImportReport&, const ImportReport&) = default;
 };
