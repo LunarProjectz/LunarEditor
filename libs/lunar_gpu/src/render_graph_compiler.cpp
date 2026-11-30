@@ -511,6 +511,7 @@ private:
         case RenderNodeKind::ComputeFX:
         case RenderNodeKind::TemporalML:
         case RenderNodeKind::PluginIPC:
+            builder.add_string(node.effect_match_name);
             builder.add_u32(static_cast<std::uint32_t>(node.parameters.size()));
             for (const auto& parameter : node.parameters) {
                 builder.add_property(parameter);
@@ -853,6 +854,7 @@ private:
                     node.kind = RenderNodeKind::ComputeFX;
                     node.layer_id = layer.id;
                     node.effect_id = effect.id;
+                    node.effect_match_name = effect.match_name;
                     node.debug_name = name;
                     node.inputs = {current};
                     node.parameters = evaluate_parameters(effect);
@@ -866,6 +868,7 @@ private:
                     node.status = RenderNodeStatus::Deferred;
                     node.layer_id = layer.id;
                     node.effect_id = effect.id;
+                    node.effect_match_name = effect.match_name;
                     node.debug_name = name;
                     node.inputs = {current};
                     node.parameters = evaluate_parameters(effect);
@@ -879,6 +882,7 @@ private:
                     node.status = RenderNodeStatus::Deferred;
                     node.layer_id = layer.id;
                     node.effect_id = effect.id;
+                    node.effect_match_name = effect.match_name;
                     node.debug_name = name;
                     node.inputs = {current};
                     node.parameters = evaluate_parameters(effect);
@@ -892,6 +896,7 @@ private:
                     node.status = RenderNodeStatus::Deferred;
                     node.layer_id = layer.id;
                     node.effect_id = effect.id;
+                    node.effect_match_name = effect.match_name;
                     node.debug_name = name;
                     node.inputs = {current};
                     node.parameters = evaluate_parameters(effect);
@@ -909,6 +914,7 @@ private:
                     node.status = RenderNodeStatus::Deferred;
                     node.layer_id = layer.id;
                     node.effect_id = effect.id;
+                    node.effect_match_name = effect.match_name;
                     node.debug_name = name;
                     node.inputs = {current};
                     node.parameters = evaluate_parameters(effect);

@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3, M3.4, M4.1.
-- Current task: M4.2 multi-pass compute shaders (`DeepGlow`, `BlurMoCurves`, `EdgeRays`, `UnsharpMask`, `TurbulentDisplace`, `RippleDissolve`).
-- Build / CTest: M4.1 checkpoint `14dd9e6`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 291/291 CTest entries.
-- Golden Frame PSNR: `lunar_cli --run-golden-tests` passes five analytic scenes at ≥45 dB, including fused Invert; `--render-frame` writes PNG.
-- REA findings: no AE rule recovered; M2 import fidelity remains bounded and M4.1 parameter order/labels are clean-room.
-- Next step: implement the M4.2 multi-pass compute effects, then extend the golden scenes.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3, M3.4, M4.1, M4.2.
+- Current task: M4.3 layer styles and stylize shaders (`DropShadow`, `BevelAlpha`, `BCC4LED`, `JpegDamage`, `TextureFolded`, `dag.time_jitter`).
+- Build / CTest: M4.2 checkpoint `ec337ba`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 294/294 CTest entries.
+- Golden Frame PSNR: `lunar_cli --run-golden-tests` passes six analytic scenes at ≥45 dB, including fused Invert and compute-identity Deep Glow.
+- REA findings: no AE rule recovered; M2 import fidelity remains bounded and M4 parameter order/labels are clean-room.
+- Next step: implement M4.3 layer styles/stylize compute shaders and `dag.time_jitter`, then add golden coverage per effect.
 
 ## Session entries
 
@@ -249,3 +249,13 @@ Session in progress on branch `overnight/lunar-build`.
 - Documented the shader, metadata schema, parameter order, formulas, and clean-room boundaries in `docs/FX_PIXEL_OPS.md`.
 - macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 291/291.
 - Known boundary: AE parameter ordering/labels and exact effect formulas are unverified; parameter order is a LunarEditor contract. Multi-pass ComputeFX remains M4.2/M4.3.
+
+### 2026-11-30 18:05 CST — M4.2 complete
+
+- Extended `RenderExecutor` with Dawn compute pipelines, two-group bind layouts (input/sampler/secondary/write-only storage + uniform), 8×8 dispatch, RGBA16F storage scratch targets, and per-effect pipeline caching.
+- Added `shaders/fx/compute_effects.wgsl` with entry points for DeepGlow, BlurMoCurves, EdgeRays, UnsharpMask, TurbulentDisplace, and RippleDissolve.
+- Implemented pass sequences: DeepGlow threshold -> horizontal blur -> vertical blur -> combine; UnsharpMask blur H/V -> threshold-gated high-pass; the other effects use single directional/radial/FBM passes.
+- Added six `shaders/fx/*.meta.json` descriptors and pinned their parameter counts in `fx_metadata_test.cpp`; documented the compute contract and clean-room approximations in `docs/COMPUTE_EFFECTS.md`.
+- Added neutral pass-through tests for all six effects and a four-pass DeepGlow combine test. Added a `compute-identity` golden scene to `lunar_cli --run-golden-tests`.
+- macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 294/294.
+- Known boundary: DeepGlow is a separable-blur approximation rather than a true dual-Kawase mip chain; blur/rays/noise/dissolve formulas are clean-room approximations, and compute effects currently require Half precision.

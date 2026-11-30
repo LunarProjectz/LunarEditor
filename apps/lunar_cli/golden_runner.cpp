@@ -258,6 +258,36 @@ struct GoldenScene {
     return scene;
 }
 
+[[nodiscard]] GoldenScene compute_identity_scene() {
+    GoldenScene scene;
+    scene.name = "compute-identity";
+    CompState comp = make_comp(4, 4, glm::dvec4(0.0, 0.0, 0.0, 1.0));
+    Asset asset = make_solid(4, 4, glm::dvec4(0.25, 0.25, 0.25, 1.0));
+    scene.project.assets.push_back(asset);
+    LayerState layer = make_layer(asset.id, "glow");
+
+    EffectInstance effect;
+    effect.match_name = "fx.deep_glow";
+    effect.name = "Deep Glow";
+    effect.parameters = {
+        make_animated_property("threshold", make_number(0.0)),
+        make_animated_property("radius", make_number(20.0)),
+        make_animated_property("intensity", make_number(0.0)),
+        make_animated_property("tint", make_vec3(glm::dvec3(1.0))),
+        make_animated_property("aspect", make_number(1.0)),
+        make_animated_property("falloff", make_number(1.0)),
+    };
+    layer.effects.push_back(std::move(effect));
+    comp.layers = {layer};
+    scene.project.comps.push_back(comp);
+    scene.config.width = 4;
+    scene.config.height = 4;
+    scene.config.precision = Precision::Half;
+    scene.config.include_display_transform = false;
+    scene.fixture = "compute_identity_4.rgba";
+    return scene;
+}
+
 [[nodiscard]] std::vector<GoldenScene> golden_scenes() {
     return {
         solid_scene(),
@@ -265,6 +295,7 @@ struct GoldenScene {
         blend_scene(),
         matte_scene(),
         fused_invert_scene(),
+        compute_identity_scene(),
     };
 }
 

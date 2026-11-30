@@ -599,6 +599,145 @@ TEST_CASE("Motion Tile wraps the sampled layer", "[gpu][render][fx]") {
     require_pixel(frame, 3, 0, glm::vec4(0.0, 0.0, 0.0, 1.0));
 }
 
+TEST_CASE("Compute effects execute and neutral parameters pass through", "[gpu][render][fx]") {
+    const auto context = make_context();
+    if (!context) {
+        SKIP("no Dawn GPU adapter is available");
+    }
+
+    struct EffectCase {
+        const char* match_name;
+        std::vector<PropValue> parameters;
+    };
+
+    const std::array<EffectCase, 6> cases{{
+        {
+            "fx.deep_glow",
+            {
+                make_number(0.0),
+                make_number(20.0),
+                make_number(0.0),
+                make_vec3(glm::dvec3(1.0)),
+                make_number(1.0),
+                make_number(1.0),
+            },
+        },
+        {
+            "fx.blur_mocurves",
+            {
+                make_number(0.0),
+                make_number(0.0),
+                make_number(8.0),
+                make_number(1.0),
+                make_number(1.0),
+            },
+        },
+        {
+            "fx.edge_rays",
+            {
+                make_number(0.0),
+                make_number(100.0),
+                make_number(16.0),
+                make_vec3(glm::dvec3(1.0)),
+                make_number(0.5),
+                make_number(0.5),
+            },
+        },
+        {
+            "fx.unsharp_mask",
+            {
+                make_number(5.0),
+                make_number(0.0),
+                make_number(0.0),
+            },
+        },
+        {
+            "fx.uv_displace",
+            {
+                make_number(0.0),
+                make_number(50.0),
+                make_number(2.0),
+                make_number(0.0),
+                make_number(0.0),
+            },
+        },
+        {
+            "fx.ripple_dissolve",
+            {
+                make_number(0.0),
+                make_number(10.0),
+                make_number(0.0),
+                make_number(0.5),
+                make_number(0.5),
+                make_number(0.0),
+            },
+        },
+    }};
+
+    for (const EffectCase& effect : cases) {
+        CAPTURE(effect.match_name);
+        ProjectState project;
+        CompState comp = make_comp(4, 4, glm::dvec4(0.0, 0.0, 0.0, 1.0));
+        project.comps.push_back(comp);
+        Asset asset = make_solid_asset(4, 4, glm::dvec4(0.25, 0.5, 0.75, 1.0));
+        project.assets.push_back(asset);
+        LayerState layer = make_solid_layer(asset.id);
+        add_fused_effect(layer, effect.match_name, effect.parameters);
+        project.comps[0].layers = {layer};
+
+        const RenderGraph graph = compile_render_graph(
+            project.comps[0],
+            0,
+            linear_config(4, 4),
+            RenderContext{&project, nullptr});
+        bool found_compute = false;
+        for (const RenderNode& node : graph.nodes) {
+            if (node.kind == RenderNodeKind::ComputeFX
+                && node.effect_match_name == effect.match_name) {
+                found_compute = true;
+                break;
+            }
+        }
+        REQUIRE(found_compute);
+        const RenderReadback frame = context->executor->render(graph);
+        require_pixel(frame, 0, 0, glm::vec4(0.25, 0.5, 0.75, 1.0), 0.01F);
+    }
+}
+
+TEST_CASE("Deep Glow combines blurred highlights", "[gpu][render][fx]") {
+    const auto context = make_context();
+    if (!context) {
+        SKIP("no Dawn GPU adapter is available");
+    }
+
+    ProjectState project;
+    CompState comp = make_comp(4, 4, glm::dvec4(0.0, 0.0, 0.0, 1.0));
+    project.comps.push_back(comp);
+    Asset asset = make_solid_asset(4, 4, glm::dvec4(0.25, 0.25, 0.25, 1.0));
+    project.assets.push_back(asset);
+    LayerState layer = make_solid_layer(asset.id);
+    add_fused_effect(
+        layer,
+        "fx.deep_glow",
+        {
+            make_number(0.0),
+            make_number(4.0),
+            make_number(1.0),
+            make_vec3(glm::dvec3(1.0)),
+            make_number(1.0),
+            make_number(1.0),
+        });
+    project.comps[0].layers = {layer};
+
+    const RenderGraph graph = compile_render_graph(
+        project.comps[0],
+        0,
+        linear_config(4, 4),
+        RenderContext{&project, nullptr});
+    const RenderReadback frame = context->executor->render(graph);
+    require_pixel(frame, 0, 0, glm::vec4(0.5, 0.5, 0.5, 1.0), 0.01F);
+}
+
 TEST_CASE("Render executor matches the 15 blend-mode formulas", "[gpu][render]") {
     const auto context = make_context();
     if (!context) {

@@ -92,6 +92,7 @@ struct RenderNode {
     EntityId layer_id{kInvalidEntityId};
     EntityId source_id{kInvalidEntityId};
     EntityId effect_id{kInvalidEntityId};
+    std::string effect_match_name;
     std::vector<NodeIndex> inputs;
     std::vector<PixelOp> pixel_ops;
     std::vector<MaskPathValue> masks;

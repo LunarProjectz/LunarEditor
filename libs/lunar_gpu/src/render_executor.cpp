@@ -30,6 +30,7 @@ enum class ShaderId : std::size_t {
     Blend,
     Display,
     FusedPixelOps,
+    ComputeEffects,
 };
 
 enum class LayoutId : std::size_t {
@@ -153,6 +154,78 @@ struct FusedBindGroups {
     WGPUBindGroup params{nullptr};
 };
 
+struct ComputeUniforms {
+    std::uint32_t width{0};
+    std::uint32_t height{0};
+    std::uint32_t pass{0};
+    std::uint32_t pad{0};
+    std::array<std::array<float, 4>, 8> values{};
+};
+static_assert(sizeof(ComputeUniforms) == 144);
+
+enum class ComputeEffect : std::size_t {
+    DeepGlow = 0,
+    BlurMoCurves = 1,
+    EdgeRays = 2,
+    UnsharpMask = 3,
+    TurbulentDisplace = 4,
+    RippleDissolve = 5,
+    Count = 6,
+};
+
+[[nodiscard]] std::optional<ComputeEffect> classify_compute(std::string_view name) noexcept {
+    if (name == "fx.deep_glow" || name == "PEDG" || name == "PEDG2" || name == "ADBE Glo2") {
+        return ComputeEffect::DeepGlow;
+    }
+    if (name == "fx.blur_mocurves" || name == "S_BlurMoCurves") {
+        return ComputeEffect::BlurMoCurves;
+    }
+    if (name == "fx.edge_rays" || name == "S_EdgeRays") {
+        return ComputeEffect::EdgeRays;
+    }
+    if (name == "fx.unsharp_mask" || name == "ADBE Sharpen" || name == "ADBE Unsharp Mask2") {
+        return ComputeEffect::UnsharpMask;
+    }
+    if (name == "fx.uv_displace" || name == "ADBE Turbulent Displace") {
+        return ComputeEffect::TurbulentDisplace;
+    }
+    if (name == "fx.ripple_dissolve" || name == "BCC Ripple Dissolve") {
+        return ComputeEffect::RippleDissolve;
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] const char* compute_entry_name(ComputeEffect effect) noexcept {
+    switch (effect) {
+    case ComputeEffect::DeepGlow:
+        return "deep_glow_main";
+    case ComputeEffect::BlurMoCurves:
+        return "blur_mocurves_main";
+    case ComputeEffect::EdgeRays:
+        return "edge_rays_main";
+    case ComputeEffect::UnsharpMask:
+        return "unsharp_mask_main";
+    case ComputeEffect::TurbulentDisplace:
+        return "turbulent_displace_main";
+    case ComputeEffect::RippleDissolve:
+        return "ripple_dissolve_main";
+    case ComputeEffect::Count:
+        break;
+    }
+    return "";
+}
+
+[[nodiscard]] std::uint32_t compute_pass_count(ComputeEffect effect) noexcept {
+    switch (effect) {
+    case ComputeEffect::DeepGlow:
+        return 4;
+    case ComputeEffect::UnsharpMask:
+        return 3;
+    default:
+        return 1;
+    }
+}
+
 struct MapState {
     bool done{false};
     bool ok{false};
@@ -199,7 +272,7 @@ struct RenderExecutor::Impl {
     GpuDevice* device{nullptr};
     TexturePool* textures{nullptr};
     std::filesystem::path shader_directory;
-    std::array<std::unique_ptr<ShaderModule>, 6> shaders{};
+    std::array<std::unique_ptr<ShaderModule>, 7> shaders{};
     std::array<WGPUBindGroupLayout, 4> bind_group_layouts{};
     std::array<WGPUPipelineLayout, 4> pipeline_layouts{};
     std::array<std::array<WGPURenderPipeline, 2>, 5> pipelines{};
@@ -207,10 +280,32 @@ struct RenderExecutor::Impl {
     WGPUBindGroupLayout fused_params_layout{nullptr};
     WGPUPipelineLayout fused_pipeline_layout{nullptr};
     std::array<WGPURenderPipeline, 2> fused_pipelines{};
+    WGPUBindGroupLayout compute_input_layout{nullptr};
+    WGPUBindGroupLayout compute_params_layout{nullptr};
+    WGPUPipelineLayout compute_pipeline_layout{nullptr};
+    std::array<WGPUComputePipeline, static_cast<std::size_t>(ComputeEffect::Count)> compute_pipelines{};
     TextureLease dummy_texture{};
     WGPUTextureView dummy_view{nullptr};
 
     ~Impl() {
+        for (WGPUComputePipeline& pipeline : compute_pipelines) {
+            if (pipeline != nullptr) {
+                wgpuComputePipelineRelease(pipeline);
+                pipeline = nullptr;
+            }
+        }
+        if (compute_pipeline_layout != nullptr) {
+            wgpuPipelineLayoutRelease(compute_pipeline_layout);
+            compute_pipeline_layout = nullptr;
+        }
+        if (compute_params_layout != nullptr) {
+            wgpuBindGroupLayoutRelease(compute_params_layout);
+            compute_params_layout = nullptr;
+        }
+        if (compute_input_layout != nullptr) {
+            wgpuBindGroupLayoutRelease(compute_input_layout);
+            compute_input_layout = nullptr;
+        }
         for (WGPURenderPipeline& pipeline : fused_pipelines) {
             if (pipeline != nullptr) {
                 wgpuRenderPipelineRelease(pipeline);
@@ -319,6 +414,34 @@ struct RenderExecutor::Impl {
         return entry;
     }
 
+    [[nodiscard]] static WGPUBindGroupLayoutEntry compute_texture_entry(std::uint32_t binding) {
+        WGPUBindGroupLayoutEntry entry = texture_entry(binding);
+        entry.visibility = WGPUShaderStage_Compute;
+        return entry;
+    }
+
+    [[nodiscard]] static WGPUBindGroupLayoutEntry compute_sampler_entry(std::uint32_t binding) {
+        WGPUBindGroupLayoutEntry entry = sampler_entry(binding);
+        entry.visibility = WGPUShaderStage_Compute;
+        return entry;
+    }
+
+    [[nodiscard]] static WGPUBindGroupLayoutEntry compute_uniform_entry(std::uint32_t binding) {
+        WGPUBindGroupLayoutEntry entry = uniform_entry(binding);
+        entry.visibility = WGPUShaderStage_Compute;
+        return entry;
+    }
+
+    [[nodiscard]] static WGPUBindGroupLayoutEntry compute_storage_entry(std::uint32_t binding) {
+        WGPUBindGroupLayoutEntry entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+        entry.binding = binding;
+        entry.visibility = WGPUShaderStage_Compute;
+        entry.storageTexture.access = WGPUStorageTextureAccess_WriteOnly;
+        entry.storageTexture.format = WGPUTextureFormat_RGBA16Float;
+        entry.storageTexture.viewDimension = WGPUTextureViewDimension_2D;
+        return entry;
+    }
+
     void create_layouts() {
         bind_group_layouts[static_cast<std::size_t>(LayoutId::Solid)] =
             create_bind_group_layout({uniform_entry(0)});
@@ -357,6 +480,24 @@ struct RenderExecutor::Impl {
         if (fused_pipeline_layout == nullptr) {
             throw std::runtime_error("failed to create the fused pixel-op pipeline layout");
         }
+
+        compute_input_layout = create_bind_group_layout({
+            compute_texture_entry(0),
+            compute_sampler_entry(1),
+            compute_texture_entry(2),
+            compute_storage_entry(3),
+        });
+        compute_params_layout = create_bind_group_layout({compute_uniform_entry(0)});
+        WGPUBindGroupLayout compute_layouts[2] = {compute_input_layout, compute_params_layout};
+        WGPUPipelineLayoutDescriptor compute_descriptor = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+        compute_descriptor.label = sv("lunar-compute-pipeline-layout");
+        compute_descriptor.bindGroupLayoutCount = 2;
+        compute_descriptor.bindGroupLayouts = compute_layouts;
+        compute_descriptor.immediateSize = 0;
+        compute_pipeline_layout = wgpuDeviceCreatePipelineLayout(device->device(), &compute_descriptor);
+        if (compute_pipeline_layout == nullptr) {
+            throw std::runtime_error("failed to create the compute pipeline layout");
+        }
     }
 
     [[nodiscard]] LayoutId layout_for(ShaderId shader) const noexcept {
@@ -371,6 +512,8 @@ struct RenderExecutor::Impl {
         case ShaderId::Blend:
             return LayoutId::Blend;
         case ShaderId::FusedPixelOps:
+            return LayoutId::Solid;
+        case ShaderId::ComputeEffects:
             return LayoutId::Solid;
         }
         return LayoutId::Solid;
@@ -443,6 +586,24 @@ struct RenderExecutor::Impl {
         pipeline = wgpuDeviceCreateRenderPipeline(device->device(), &descriptor);
         if (pipeline == nullptr) {
             throw std::runtime_error("failed to create a Dawn render pipeline");
+        }
+        return pipeline;
+    }
+
+    [[nodiscard]] WGPUComputePipeline compute_pipeline_for(ComputeEffect effect) {
+        const auto index = static_cast<std::size_t>(effect);
+        WGPUComputePipeline& pipeline = compute_pipelines[index];
+        if (pipeline != nullptr) {
+            return pipeline;
+        }
+        WGPUComputePipelineDescriptor descriptor = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+        descriptor.label = sv("lunar-compute-pipeline");
+        descriptor.layout = compute_pipeline_layout;
+        descriptor.compute.module = shaders[static_cast<std::size_t>(ShaderId::ComputeEffects)]->get();
+        descriptor.compute.entryPoint = sv(compute_entry_name(effect));
+        pipeline = wgpuDeviceCreateComputePipeline(device->device(), &descriptor);
+        if (pipeline == nullptr) {
+            throw std::runtime_error("failed to create a Dawn compute pipeline");
         }
         return pipeline;
     }
@@ -894,6 +1055,222 @@ struct RenderExecutor::Impl {
         return result;
     }
 
+    [[nodiscard]] ComputeUniforms compute_uniforms_for(
+        const RenderNode& node,
+        ComputeEffect effect,
+        std::uint32_t pass) const {
+        ComputeUniforms uniforms;
+        uniforms.width = width_;
+        uniforms.height = height_;
+        uniforms.pass = pass;
+        const auto& parameters = node.parameters;
+        const auto scalar_at = [&](std::size_t index, float fallback) {
+            return index < parameters.size()
+                ? scalar_value(parameters[index], fallback)
+                : fallback;
+        };
+        const auto color_at = [&](std::size_t index, glm::vec3 fallback) {
+            return index < parameters.size()
+                ? color_value(parameters[index], fallback)
+                : fallback;
+        };
+
+        switch (effect) {
+        case ComputeEffect::DeepGlow:
+            uniforms.values[0] = {
+                scalar_at(0, 0.2F),
+                scalar_at(1, 20.0F),
+                scalar_at(2, 1.0F),
+                0.0F,
+            };
+            {
+                const glm::vec3 tint = color_at(3, glm::vec3(1.0F));
+                uniforms.values[1] = {tint.r, tint.g, tint.b, 0.0F};
+            }
+            uniforms.values[2] = {scalar_at(4, 1.0F), scalar_at(5, 1.0F), 0.0F, 0.0F};
+            break;
+        case ComputeEffect::BlurMoCurves:
+            uniforms.values[0] = {
+                scalar_at(0, 0.0F),
+                scalar_at(1, 0.0F),
+                scalar_at(2, 8.0F),
+                0.0F,
+            };
+            uniforms.values[1] = {scalar_at(3, 1.0F), scalar_at(4, 1.0F), 0.0F, 0.0F};
+            break;
+        case ComputeEffect::EdgeRays:
+            uniforms.values[0] = {
+                scalar_at(0, 100.0F),
+                scalar_at(1, 100.0F),
+                scalar_at(2, 16.0F),
+                0.0F,
+            };
+            {
+                const glm::vec3 tint = color_at(3, glm::vec3(1.0F));
+                uniforms.values[1] = {tint.r, tint.g, tint.b, 0.0F};
+            }
+            uniforms.values[2] = {scalar_at(4, 0.5F), scalar_at(5, 0.5F), 0.0F, 0.0F};
+            break;
+        case ComputeEffect::UnsharpMask:
+            uniforms.values[0] = {
+                scalar_at(0, 5.0F),
+                scalar_at(1, 50.0F),
+                scalar_at(2, 0.0F),
+                0.0F,
+            };
+            break;
+        case ComputeEffect::TurbulentDisplace:
+            uniforms.values[0] = {
+                scalar_at(0, 0.0F),
+                scalar_at(1, 50.0F),
+                scalar_at(2, 2.0F),
+                0.0F,
+            };
+            uniforms.values[1] = {scalar_at(3, 0.0F), scalar_at(4, 0.0F), 0.0F, 0.0F};
+            break;
+        case ComputeEffect::RippleDissolve:
+            uniforms.values[0] = {
+                scalar_at(0, 0.0F),
+                scalar_at(1, 10.0F),
+                scalar_at(2, 0.0F),
+                0.0F,
+            };
+            uniforms.values[1] = {
+                scalar_at(3, 0.5F),
+                scalar_at(4, 0.5F),
+                scalar_at(5, 0.0F),
+                0.0F,
+            };
+            break;
+        case ComputeEffect::Count:
+            break;
+        }
+        return uniforms;
+    }
+
+    [[nodiscard]] WGPUTextureView acquire_scratch(FrameResources& resources) {
+        TextureDesc desc;
+        desc.width = width_;
+        desc.height = height_;
+        desc.format = WGPUTextureFormat_RGBA16Float;
+        desc.usage |= WGPUTextureUsage_StorageBinding;
+        desc.label = "lunar-compute-scratch";
+        TextureLease lease = textures->acquire(desc);
+        if (!lease) {
+            throw std::runtime_error("texture pool could not allocate a compute scratch target");
+        }
+        resources.textures.push_back(std::move(lease));
+        WGPUTextureView view = create_view(resources.textures.back().get(), "lunar-compute-scratch-view");
+        if (view == nullptr) {
+            throw std::runtime_error("failed to create a compute scratch view");
+        }
+        resources.views.push_back(view);
+        return view;
+    }
+
+    void encode_compute(
+        WGPUCommandEncoder encoder,
+        WGPUComputePipeline pipeline,
+        WGPUBindGroup input_group,
+        WGPUBindGroup params_group) {
+        WGPUComputePassDescriptor descriptor = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+        descriptor.label = sv("lunar-compute-pass");
+        WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(encoder, &descriptor);
+        if (pass == nullptr) {
+            throw std::runtime_error("failed to begin a Dawn compute pass");
+        }
+        wgpuComputePassEncoderSetPipeline(pass, pipeline);
+        wgpuComputePassEncoderSetBindGroup(pass, 0, input_group, 0, nullptr);
+        wgpuComputePassEncoderSetBindGroup(pass, 1, params_group, 0, nullptr);
+        wgpuComputePassEncoderDispatchWorkgroups(
+            pass,
+            (width_ + 7U) / 8U,
+            (height_ + 7U) / 8U,
+            1);
+        wgpuComputePassEncoderEnd(pass);
+        wgpuComputePassEncoderRelease(pass);
+    }
+
+    void execute_compute(
+        WGPUCommandEncoder encoder,
+        const RenderNode& node,
+        NodeIndex node_index,
+        const std::vector<WGPUTextureView>& node_views,
+        FrameResources& resources,
+        Precision precision) {
+        if (precision != Precision::Half) {
+            throw std::runtime_error("compute effects currently require Half precision");
+        }
+        const auto effect = classify_compute(node.effect_match_name);
+        if (!effect.has_value()) {
+            throw std::runtime_error(
+                "unsupported compute effect: " + node.effect_match_name);
+        }
+        if (node.inputs.empty() || node.inputs[0] == kInvalidNode) {
+            throw std::runtime_error("compute effect has no input");
+        }
+        const WGPUTextureView source = node_views[node.inputs[0]];
+        if (source == nullptr) {
+            throw std::runtime_error("compute effect input is not rendered");
+        }
+        const WGPUTextureView output = node_views[node_index];
+        if (output == nullptr) {
+            throw std::runtime_error("compute effect output is not allocated");
+        }
+
+        const std::uint32_t pass_count = compute_pass_count(*effect);
+        std::vector<WGPUTextureView> scratch;
+        for (std::uint32_t pass = 1; pass < pass_count; ++pass) {
+            scratch.push_back(acquire_scratch(resources));
+        }
+
+        const WGPUComputePipeline pipeline = compute_pipeline_for(*effect);
+        for (std::uint32_t pass = 0; pass < pass_count; ++pass) {
+            WGPUTextureView input = source;
+            WGPUTextureView secondary = dummy_view;
+            WGPUTextureView target = (pass + 1 == pass_count)
+                ? output
+                : scratch[pass];
+
+            if (*effect == ComputeEffect::DeepGlow) {
+                if (pass == 1) {
+                    input = scratch[0];
+                } else if (pass == 2) {
+                    input = scratch[1];
+                } else if (pass == 3) {
+                    secondary = scratch[2];
+                }
+            } else if (*effect == ComputeEffect::UnsharpMask) {
+                if (pass == 1) {
+                    input = scratch[0];
+                } else if (pass == 2) {
+                    secondary = scratch[1];
+                }
+            }
+
+            const ComputeUniforms uniforms = compute_uniforms_for(node, *effect, pass);
+            WGPUBuffer uniform = uniform_buffer(&uniforms, sizeof(uniforms), resources);
+            WGPUBindGroupEntry sampler = WGPU_BIND_GROUP_ENTRY_INIT;
+            sampler.binding = 1;
+            sampler.sampler = sampler_;
+
+            WGPUBindGroup input_group = create_bind_group_with_layout(
+                compute_input_layout,
+                {
+                    texture_entry_binding(0, input),
+                    sampler,
+                    texture_entry_binding(2, secondary),
+                    texture_entry_binding(3, target),
+                },
+                resources);
+            WGPUBindGroup params_group = create_bind_group_with_layout(
+                compute_params_layout,
+                {buffer_entry(0, uniform, sizeof(uniforms))},
+                resources);
+            encode_compute(encoder, pipeline, input_group, params_group);
+        }
+    }
+
     [[nodiscard]] WGPUBindGroup draw_mask(
         const RenderGraph& graph,
         const RenderNode& node,
@@ -1133,10 +1510,11 @@ struct RenderExecutor::Impl {
                 break;
             case RenderNodeKind::PixelOp:
                 break;
+            case RenderNodeKind::ComputeFX:
+                break;
             case RenderNodeKind::MediaDecode:
             case RenderNodeKind::TextRaster:
             case RenderNodeKind::ShapeVector:
-            case RenderNodeKind::ComputeFX:
             case RenderNodeKind::TemporalML:
             case RenderNodeKind::Scene3DPBR:
             case RenderNodeKind::PluginIPC:
@@ -1155,6 +1533,7 @@ struct RenderExecutor::Impl {
         desc.width = width_;
         desc.height = height_;
         desc.format = format;
+        desc.usage |= WGPUTextureUsage_StorageBinding;
         desc.label = "lunar-node";
         for (NodeIndex index = 0; index < graph.nodes.size(); ++index) {
             if (reachable[index] == 0) {
@@ -1229,6 +1608,15 @@ struct RenderExecutor::Impl {
                     shader = ShaderId::Blend;
                     bind_group = draw_blend(graph, node, node_views, resources);
                     break;
+                case RenderNodeKind::ComputeFX:
+                    execute_compute(
+                        encoder,
+                        node,
+                        index,
+                        node_views,
+                        resources,
+                        precision);
+                    continue;
                 case RenderNodeKind::OCIODisplay:
                     shader = ShaderId::Display;
                     bind_group = draw_display(graph, node, node_views, resources);
@@ -1388,13 +1776,14 @@ std::unique_ptr<RenderExecutor> RenderExecutor::create(
         throw std::runtime_error("failed to create the node sampler");
     }
 
-    const std::array<const char*, 6> shader_files = {
+    const std::array<const char*, 7> shader_files = {
         "solid_color.wgsl",
         "transform.wgsl",
         "mask_raster.wgsl",
         "blend.wgsl",
         "ocio_display.wgsl",
         "fx/fused_pixel_ops.wgsl",
+        "fx/compute_effects.wgsl",
     };
     for (std::size_t index = 0; index < shader_files.size(); ++index) {
         impl->shaders[index] = ShaderModule::create(

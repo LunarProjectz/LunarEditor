@@ -30,6 +30,15 @@ const std::vector<Descriptor> kDescriptors{{
     {"motion_tile.meta.json", "fx.motion_tile"},
 }};
 
+const std::vector<Descriptor> kComputeDescriptors{{
+    {"deep_glow.meta.json", "fx.deep_glow"},
+    {"blur_mocurves.meta.json", "fx.blur_mocurves"},
+    {"edge_rays.meta.json", "fx.edge_rays"},
+    {"unsharp_mask.meta.json", "fx.unsharp_mask"},
+    {"turbulent_displace.meta.json", "fx.uv_displace"},
+    {"ripple_dissolve.meta.json", "fx.ripple_dissolve"},
+}};
+
 [[nodiscard]] Json load_json(const std::filesystem::path& path) {
     std::ifstream input(path);
     if (!input) {
@@ -39,6 +48,38 @@ const std::vector<Descriptor> kDescriptors{{
 }
 
 } // namespace
+
+TEST_CASE("Compute effect descriptors are complete and stable", "[fx][metadata]") {
+    const std::filesystem::path shader_root =
+        std::filesystem::path(LUNAR_PROJECT_SOURCE_DIR) / "shaders/fx";
+    REQUIRE(std::filesystem::exists(shader_root / "compute_effects.wgsl"));
+
+    for (const Descriptor& descriptor : kComputeDescriptors) {
+        CAPTURE(descriptor.file);
+        const Json json = load_json(shader_root / descriptor.file);
+        REQUIRE(json.at("schema_version").get<int>() == 1);
+        REQUIRE(json.at("id").get<std::string>() == descriptor.id);
+        REQUIRE(json.at("display_name").is_string());
+        REQUIRE(
+            json.at("shader").get<std::string>()
+            == "shaders/fx/compute_effects.wgsl");
+        REQUIRE(json.at("parameters").is_array());
+        REQUIRE_FALSE(json.at("parameters").empty());
+        for (const Json& parameter : json.at("parameters")) {
+            REQUIRE(parameter.at("name").is_string());
+            REQUIRE(parameter.at("label").is_string());
+            REQUIRE(parameter.at("type").is_string());
+            REQUIRE(parameter.contains("default"));
+        }
+    }
+
+    REQUIRE(load_json(shader_root / "deep_glow.meta.json").at("parameters").size() == 6);
+    REQUIRE(load_json(shader_root / "blur_mocurves.meta.json").at("parameters").size() == 5);
+    REQUIRE(load_json(shader_root / "edge_rays.meta.json").at("parameters").size() == 6);
+    REQUIRE(load_json(shader_root / "unsharp_mask.meta.json").at("parameters").size() == 3);
+    REQUIRE(load_json(shader_root / "turbulent_displace.meta.json").at("parameters").size() == 5);
+    REQUIRE(load_json(shader_root / "ripple_dissolve.meta.json").at("parameters").size() == 6);
+}
 
 TEST_CASE("Fused effect descriptors are complete and stable", "[fx][metadata]") {
     const std::filesystem::path shader_root =
