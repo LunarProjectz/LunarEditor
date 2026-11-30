@@ -269,3 +269,13 @@ Session in progress on branch `overnight/lunar-build`.
 - Added neutral golden scenes for all five M4.3 effects, bringing `lunar_cli --run-golden-tests` to eleven scenes.
 - macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 296/296.
 - Known boundary: all M4.3 visual algorithms are documented clean-room approximations, not verified AE/plugin behavior; compute effects remain Half-precision and the Time Jitter seed is reserved.
+
+### 2026-11-30 19:45 CST — Milestone 4 self-audit
+
+- Architecture: `lunar_core` remains free of Dawn/Qt/FFmpeg/ONNX/OCIO/platform GPU headers. Compute effects live in `lunar_gpu` + WGSL; `libpng` is confined to `lunar_cli_options`; no raw Metal/DXGI/Vulkan calls exist.
+- Precision: the frame DAG still uses exact `TimeTicks`; fused pixel ops use the linear RGBA16F/32F targets, while compute effects are explicitly limited to Half precision and reject Full graphs. This is documented but remains a Medium limitation for future full-precision exports.
+- Readback: the only mapped readback remains the headless `RenderExecutor`; CLI/golden are the permitted consumers. Interactive playback has no readback path.
+- Warnings/tests: macOS arm64 Debug and Release builds with `-j 6` have zero warnings; both pass 296/296. `lunar_cli --run-golden-tests` passes eleven analytic scenes at ≥45 dB.
+- Scope: M4.1–M4.3 implemented only fused pixel ops, compute effects, layer styles, and DAG time jitter. No media/UI/3D/ML/plugin milestone features were pulled in.
+- Findings: no CRITICAL or HIGH issues inside the documented M4 boundary. Medium/low boundaries: Half-only compute effects; Deep Glow is a separable-blur approximation rather than dual-Kawase; M4.3 golden scenes exercise neutral parameters rather than full visual output; parameter order/labels and effect formulas are clean-room; Time Jitter seed is reserved.
+- Audit result: Milestone 4 is complete and internally consistent within those documented boundaries.
