@@ -1,0 +1,50 @@
+# LunarEditor — Milestone & Task Ledger
+
+> Instructions for AI Harness: Work strictly in order. Never mark a task `[x]` until build, unit tests, and golden tests (where applicable) pass cleanly.
+
+## Milestone 0: Repo Bootstrap & Cross-Platform Build
+- [x] **M0.1** Create folder layout, `vcpkg.json`, root `CMakeLists.txt`, and `CMakePresets.json` (`macos-arm64-debug`, `macos-arm64-release`, `win-x64-debug`, `win-x64-release`). — Verified: macOS arm64 Debug/Release builds have 0 warnings; temporary C++20/warnings-as-errors smoke targets build and run; all four preset definitions and the manifest validate; CTest discovery finds 0 tests pending M0.2.
+- [ ] **M0.2** Configure Catch2 test target (`tests/unit`) and headless `lunar_cli` skeleton. Verify clean zero-warning build + `ctest` pass.
+
+## Milestone 1: Core Data Model (`libs/lunar_core`)
+- [ ] **M1.1** Implement `TimeTicks`, `RationalFps`, `EntityId`, `PropValue`, `Keyframe`, `AnimatedProperty`, `LayerState`, `CompState`, `ProjectState`.
+- [ ] **M1.2** Implement exact Cubic Bezier Value Graph & AE Speed Graph evaluator + unit tests covering ease-in/out, overshoot, hold, and spatial paths.
+- [ ] **M1.3** Implement `CommandStack` (undo/redo + drag coalescing), lock-free `SceneSnapshot` publishing, and `.lunarproj` JSON roundtrip serialization + unit tests.
+
+## Milestone 2: Binary `.aep` Importer (`libs/lunar_io_aep`)
+- [ ] **M2.1** Implement big-endian RIFX (`Egg!`) chunk reader (`head`, `eflp`, `Fold`, `Item`, `Comp`, `Layr`, `tdgp`/`tdmn`/`pard`/`ldat`) + `.aepx` XML parser.
+- [ ] **M2.2** Create `docs/AE_MATCHNAME_MAP.json` covering all 28 V1 benchmark matchNames and implement translator into `lunar::ProjectState` + Import Report.
+- [ ] **M2.3** Wire `lunar_cli --inspect <file.aep> --out <file.lunarproj>` and verify against benchmark `.aep` test fixtures in Catch2.
+
+## Milestone 3: Dawn GPU Engine & Render DAG (`libs/lunar_gpu`)
+- [ ] **M3.1** Initialize `dawn::webgpu_dawn` headless device, WGSL shader loader (with debug hot-reload), and `RGBA16Float`/`RGBA32Float` LRU `TexturePool`.
+- [ ] **M3.2** Implement DAG compiler (`RenderNode`, `xxHash64` cache keys, dead-node culling, `PixelOpNode` shader fusion).
+- [ ] **M3.3** Implement core WGSL shaders: 2D affine/3D perspective transform, GPU bezier mask rasterizer, all 15 blend modes, track mattes, and OpenColorIO (`ACEScg` -> sRGB) display transform.
+- [ ] **M3.4** Build headless Golden Frame test runner (`tests/golden`) with PSNR >= 45 dB verification.
+
+## Milestone 4: V1 Benchmark FX Shader Library (`shaders/fx/`)
+- [ ] **M4.1** Implement fused pixel ops + `.meta.json` descriptors: `BrightnessContrast`, `Curves`, `HueSat`, `ChangeColor`, `Fill`, `Invert`, `TriTone`, `MotionTile`.
+- [ ] **M4.2** Implement multi-pass compute shaders: `DeepGlow` (dual-Kawase exponential bloom), `BlurMoCurves` (wrap + directional blur), `EdgeRays`, `UnsharpMask`, `TurbulentDisplace`, `RippleDissolve`.
+- [ ] **M4.3** Implement layer styles & stylize shaders: `DropShadow`, `BevelAlpha`, `BCC4LED`, `JpegDamage`, `TextureFolded`, plus `dag.time_jitter`. Add Golden Frame test for each.
+
+## Milestone 5: 1:1 AE Desktop UI (`apps/lunar_studio`)
+- [ ] **M5.1** Build Qt 6.12 dockable workspace (Project, Effect Controls, Comp Viewer, Timeline, Effects & Presets) with AE keyboard shortcut map.
+- [ ] **M5.2** Implement native Dawn swapchain `ViewportWidget` (`CAMetalLayer` on macOS, `HWND` on Windows) running at 120fps zero-copy.
+- [ ] **M5.3** Build custom 120fps Timeline widget (layers, switches, parenting, track mattes, keyframe diamonds) + Value/Speed Graph Editor widget with Flow curve presets.
+- [ ] **M5.4** Implement `Ctrl+Space` FX Console fuzzy launcher and auto-generated Effect Controls panel from `.meta.json`.
+
+## Milestone 6: Hardware Video I/O & QuickJS Expressions (`libs/lunar_media`, `libs/lunar_expr`)
+- [ ] **M6.1** Implement FFmpeg + VideoToolbox (macOS) / NVDEC (Windows) zero-copy GPU video decoder, frame ringbuffer, and synced audio scrubbing.
+- [ ] **M6.2** Implement HW-accelerated export pipeline (ProRes 422/4444, H.264/HEVC, 16/32-bit OpenEXR image sequences).
+- [ ] **M6.3** Embed `quickjs-ng` with AE expression API (`wiggle`, `loopOut`, `linear`, `ease`, `valueAtTime`, `thisComp`, `thisLayer`) + unit tests.
+
+## Milestone 7: Unified 3D PBR & Blender-ish Modifiers (`libs/lunar_3d`)
+- [ ] **M7.1** Implement `Scene3DPBRNode` (unified Z-buffer with 2D 3D-enabled layers, Cook-Torrance PBR, HDRI IBL, soft shadows, physical camera DoF).
+- [ ] **M7.2** Implement `cgltf` `.glb`/`.gltf` importer + 2D-to-3D beveled text/shape extrusion.
+- [ ] **M7.3** Implement GPU Compute Modifier Stack (`Bend`, `Twist`, `Taper`, `3D Noise`, `Replicator/Array` + Element 3D Groups/Aux Channels mapping) and GPU Particle System.
+
+## Milestone 8: Async ML Workers & Sandboxed Plugin Host (`libs/lunar_ml`, `libs/lunar_plugin_host`)
+- [ ] **M8.1** Implement Queue 1 background ONNX Runtime worker (CoreML/DirectML) + L2 NVMe disk cache for optical flow (`ml.optical_flow_retime`, `ml.optical_flow_mblur`) and AI Roto (`ml.ai_roto`).
+- [ ] **M8.2** Build `apps/lunar_plugin_worker` IPC server + shared GPU memory (`IOSurface`/`DXGI`) bridge with crash recovery.
+- [ ] **M8.3** Implement OpenFX 1.4 host adapter inside `lunar_plugin_worker`.
+- [ ] **M8.4** Implement AE `.aex`/`.plugin` SmartFX C ABI translation shim inside `lunar_plugin_worker`.

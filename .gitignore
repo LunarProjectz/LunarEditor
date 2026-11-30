@@ -1,0 +1,15 @@
+# CMake and preset output
+/out/
+/build/
+
+# Local CMake configuration
+/CMakeUserPresets.json
+
+# vcpkg manifest output
+/vcpkg_installed/
+/buildtrees/
+/downloads/
+/packages/
+
+# macOS Finder metadata
+.DS_Store

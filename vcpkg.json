@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "lunar-editor",
+  "version-semver": "0.1.0",
+  "description": "GPU-first desktop compositor and motion graphics editor",
+  "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
+  "dependencies": [
+    {
+      "name": "catch2",
+      "version>=": "3.16.1"
+    },
+    {
+      "name": "glm",
+      "version>=": "1.0.3"
+    },
+    {
+      "name": "nlohmann-json",
+      "version>=": "3.12.0"
+    }
+  ]
+}
