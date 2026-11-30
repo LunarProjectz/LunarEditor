@@ -255,6 +255,19 @@ TEST_CASE("Render executor evaluates cubic bezier mask curvature", "[gpu][render
     const RenderReadback frame = context->executor->render(graph);
     require_pixel(frame, 16, 16, glm::vec4(1.0, 1.0, 1.0, 1.0));
     require_pixel(frame, 1, 1, glm::vec4(0.0, 0.0, 0.0, 1.0));
+
+    project.comps[0].layers[0].quality = LayerQuality::Draft;
+    const RenderGraph draft_graph = compile_render_graph(
+        project.comps[0],
+        0,
+        linear_config(32, 32),
+        RenderContext{&project, nullptr});
+    const RenderReadback draft_frame = context->executor->render(draft_graph);
+    require_pixel(draft_frame, 16, 16, glm::vec4(1.0, 1.0, 1.0, 1.0));
+    require_pixel(draft_frame, 1, 1, glm::vec4(0.0, 0.0, 0.0, 1.0));
+    // This pixel lies near the curve between two draft subdivision points.
+    constexpr std::size_t edge_pixel = 21 * 32 + 24;
+    REQUIRE(frame.pixels[edge_pixel].r > draft_frame.pixels[edge_pixel].r + 0.02F);
 }
 
 TEST_CASE("Render executor performs a projective transform", "[gpu][render]") {

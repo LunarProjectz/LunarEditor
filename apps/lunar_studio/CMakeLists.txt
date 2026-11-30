@@ -3,6 +3,9 @@ add_library(lunar_studio_workspace OBJECT
     workspace/session.cpp
     widgets/preview.cpp
     widgets/timeline.cpp
+    widgets/timeline_panel.cpp
+    widgets/graph_editor.cpp
+    widgets/scrubbable_number_edit.cpp
     widgets/viewport.cpp
 )
 target_link_libraries(lunar_studio_workspace PUBLIC Qt6::Widgets lunar_core lunar_gpu)
@@ -24,13 +27,17 @@ if(BUILD_TESTING)
     target_link_libraries(lunar_studio_test PRIVATE lunar_studio_workspace Qt6::Test)
     set_target_properties(lunar_studio_test PROPERTIES AUTOMOC ON)
     add_test(NAME lunar_studio.behavior COMMAND lunar_studio_test)
+    add_executable(lunar_studio_graph_test studio_graph_test.cpp)
+    target_link_libraries(lunar_studio_graph_test PRIVATE lunar_studio_workspace Qt6::Test)
+    set_target_properties(lunar_studio_graph_test PROPERTIES AUTOMOC ON)
+    add_test(NAME lunar_studio.graph COMMAND lunar_studio_graph_test)
     add_test(NAME lunar_studio.screenshot
         COMMAND ${CMAKE_COMMAND}
             "-DLUNAR_STUDIO_EXECUTABLE=$<TARGET_FILE:lunar_studio>"
             "-DLUNAR_STUDIO_TEST=$<TARGET_FILE:lunar_studio_test>"
             "-DLUNAR_STUDIO_SCREENSHOT=${CMAKE_CURRENT_BINARY_DIR}/studio-smoke.png"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/studio_screenshot_check.cmake")
-    set_tests_properties(lunar_studio.behavior lunar_studio.screenshot PROPERTIES
+    set_tests_properties(lunar_studio.behavior lunar_studio.graph lunar_studio.screenshot PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1"
         TIMEOUT 30)
 endif()

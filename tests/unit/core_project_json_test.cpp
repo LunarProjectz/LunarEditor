@@ -221,6 +221,25 @@ TEST_CASE("Populated project roundtrips exactly", "[core][json]") {
     REQUIRE_FALSE(contains_null(lunar::project_to_json(project)));
 }
 
+TEST_CASE("Layer quality persists and defaults to Best in older projects", "[core][json]") {
+    auto project = make_project();
+    project.comps[1].layers[0].quality = lunar::LayerQuality::Draft;
+
+    auto json = lunar::project_to_json(project);
+    auto& layer = json["comps"][1]["layers"][0];
+    REQUIRE(json["schema_version"] == 1);
+    REQUIRE(layer["quality"] == "draft");
+    REQUIRE(lunar::project_from_json(json) == project);
+
+    layer.erase("quality");
+    project.comps[1].layers[0].quality = lunar::LayerQuality::Best;
+    REQUIRE(lunar::project_from_json(json) == project);
+    REQUIRE(lunar::deserialize_project(lunar::serialize_project(project)) == project);
+
+    layer["quality"] = "unknown";
+    REQUIRE_THROWS_AS(lunar::project_from_json(json), std::invalid_argument);
+}
+
 TEST_CASE("Empty project roundtrips", "[core][json]") {
     const ProjectState project;
     const ProjectState restored = lunar::deserialize_project(lunar::serialize_project(project));

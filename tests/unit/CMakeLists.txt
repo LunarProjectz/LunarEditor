@@ -17,6 +17,7 @@ catch_discover_tests(lunar_unit_tests
 
 add_executable(lunar_core_tests
     core_bezier_test.cpp
+    core_graph_curve_test.cpp
     core_command_stack_test.cpp
     core_document_test.cpp
     core_time_test.cpp

@@ -46,3 +46,13 @@ On macOS, Qt maps its Ctrl shortcut modifier to Command. On Windows, the modifie
 `StudioSession` owns the UI-thread project, selection and tick time. Edits enter through `ICommand`, and render consumers pull immutable composition and project asset snapshots without locking the UI thread. Graph editing is M5.3, and descriptor-generated effect editors and FX Console are M5.4.
 
 Auto preview quality matches the composition render scale to its on-screen backing pixels. Full, Half, and Quarter override it. The native benchmark excludes the first drawable and pipeline warm-up.
+
+## Timeline and Graph Editor
+
+The Timeline shows 22 px layer rows and paints only the visible range. Drag the ruler to seek, a clip edge to trim, and a column boundary to resize. Click a keyframe diamond to seek to its exact tick. The Blend, Matte, and Parent cells open their selectors. Drag the Parent pickwhip to link layers. The Q switch selects Best or Draft mask rasterization for the layer. Reset Workspace restores the original dock sizes and timeline column widths.
+
+The Graph Editor shares the timeline dock. Choose an animated property, a component, and Value or Speed. Drag a key or handle to edit it and release to commit one undo entry. F9 applies Easy Ease while a graph key has focus. The curve cards apply built-in presets. The four cubic fields accept typed values and horizontal scrubbing, and Save stores a reusable preset in Studio preferences.
+
+Open Studio with `--graph-editor` to start on the graph, or `--default-layout` to ignore the saved dock layout for one run. For native screenshot capture, `--capture-layout` fixes the workspace client size to 1600 × 1000. Reference captures show the [Timeline](../../docs/screenshots/m5.3/timeline.png) and [Graph Editor](../../docs/screenshots/m5.3/graph-editor.png).
+
+On macOS arm64, the Release Penumbra repeat presented 811 frames over 6.507 seconds with zero failed presents (124.63 fps, 1093 × 505 physical viewport, Auto half-resolution preview). A separate run of the same build measured 86.75 fps with zero failed presents. The offscreen Release test rendered the visible rows of a 2,005-layer Timeline in 1.8 ms per paint. The viewport benchmark includes the UI's playhead updates and measures successful swapchain presents. Windows runtime remains unverified.

@@ -1,6 +1,7 @@
 #include "workspace.hpp"
 #include "session.hpp"
 #include "../widgets/widgets.hpp"
+#include "../widgets/timeline_widget.hpp"
 
 #include <QAbstractSpinBox>
 #include <QAction>
@@ -11,6 +12,7 @@
 #include <QTextEdit>
 #include <QDockWidget>
 #include <QFile>
+#include <QHeaderView>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QElapsedTimer>
@@ -20,6 +22,7 @@
 #include <QLineEdit>
 #include <QMenuBar>
 #include <QStatusBar>
+#include <QShowEvent>
 #include <QToolBar>
 #include <QTreeWidget>
 
@@ -29,45 +32,60 @@
 namespace {
 
 constexpr auto style = R"(
-    QWidget { color: #e2e8ee; background: #20242c; font: 13px "Avenir Next"; }
-    QMainWindow { background: #11141a; }
-    QMainWindow::separator { background: #11141a; width: 5px; height: 5px; }
-    QMainWindow::separator:hover { background: #4b8281; }
-    QMenuBar, QToolBar, QStatusBar { background: #191c23; }
+    QWidget { color: #e2e8ee; background: #1e1e22; font: 13px "Avenir Next"; }
+    QMainWindow { background: #161618; }
+    QMainWindow::separator { background: #161618; width: 5px; height: 5px; }
+    QMainWindow::separator:hover { background: #2d8cff; }
+    QMenuBar, QToolBar, QStatusBar { background: #19191c; }
     QMenuBar { padding: 3px 7px; }
     QMenuBar::item { padding: 5px 11px; background: transparent; }
     QMenu::item { padding: 6px 24px 6px 14px; }
-    QMenuBar::item:selected, QMenu::item:selected { background: #30484c; }
+    QMenuBar::item:selected, QMenu::item:selected { background: #284260; }
     QToolBar { spacing: 6px; border: 0; border-top: 1px solid #303640; padding: 6px 10px; }
     QToolBar::separator { width: 1px; background: #353b45; margin: 4px; }
     QToolButton { padding: 5px 10px; border: 1px solid transparent; border-radius: 3px; }
     QToolButton:hover { background: #2e3942; border-color: #435760; }
     QToolButton:pressed { background: #355258; }
-    QToolButton:checked { background: #2c474c; border-color: #62b3a8; color: #e8f8f6; }
+    QToolButton:checked { background: #264568; border-color: #2d8cff; color: #e8f8f6; }
     QToolButton[channel="r"]:checked { background: #4d262b; border-color: #d96b6b; color: #ffdada; }
     QToolButton[channel="g"]:checked { background: #234532; border-color: #6bc785; color: #d8ffe4; }
     QToolButton[channel="b"]:checked { background: #223752; border-color: #6ba3e0; color: #dbeeff; }
     QToolButton[channel="a"]:checked { background: #3b424d; border-color: #c8d4e0; color: #f2f6fa; }
-    QDockWidget::title { background: #252a33; padding: 8px 10px; border-bottom: 1px solid #353b45; }
-    QTabBar::tab { background: #1a1e25; color: #aeb9c8; padding: 7px 12px; border-bottom: 2px solid #303640; }
-    QTabBar::tab:selected { background: #262d36; color: #e8f4f6; border-bottom-color: #85e0d3; }
-    QTreeWidget { border: 0; background: #1e222a; alternate-background-color: #21262f; outline: none; }
+    QDockWidget::title { background: #242429; padding: 8px 10px; border-bottom: 1px solid #353b45; }
+    QTabBar::tab { background: #1b1b1f; color: #aeb9c8; padding: 7px 12px; border-bottom: 2px solid #303640; }
+    QTabBar::tab:selected { background: #282833; color: #e8f4f6; border-bottom-color: #2d8cff; }
+    QTreeWidget { border: 0; background: #1e1e22; alternate-background-color: #242428; outline: none; }
     QTreeWidget::item { min-height: 29px; }
-    QTreeWidget::item:selected { background: #30484e; color: #e6f6f7; }
-    QHeaderView::section { background: #222731; color: #aeb9c8; border: 0;
+    QTreeWidget::item:selected { background: #263d5b; color: #e6f6f7; }
+    QHeaderView::section { background: #222226; color: #aeb9c8; border: 0;
                            border-bottom: 1px solid #343b45; padding: 6px 8px; }
-    QComboBox, QLineEdit { background: #171b22; border: 1px solid #3a434f; border-radius: 4px;
+    QComboBox, QLineEdit { background: #161618; border: 1px solid #3a434f; border-radius: 4px;
                           padding: 4px 8px; min-height: 18px; }
     QComboBox { padding-right: 21px; }
-    QComboBox QAbstractItemView { background: #252a33; selection-background-color: #30484c; }
+    QComboBox QAbstractItemView { background: #242429; selection-background-color: #284260; }
     QComboBox:focus, QLineEdit:focus, QToolButton:focus, QCheckBox:focus {
-        border: 1px solid #85e0d3;
+        border: 1px solid #2d8cff;
     }
     QLabel[role="muted"] { color: #aeb9c8; }
-    QLabel[role="accent"] { color: #85e0d3; font-weight: 600; }
+    QLabel[role="accent"] { color: #2d8cff; font-weight: 600; }
     QStatusBar::item { border: 0; }
     QStatusBar QLabel { background: transparent; padding: 0 10px; }
 )";
+
+class WorkspaceWindow final : public QMainWindow {
+public:
+    QByteArray defaultLayout;
+
+protected:
+    void showEvent(QShowEvent* event) override
+    {
+        QMainWindow::showEvent(event);
+        if (defaultLayout.isEmpty()) {
+            layout()->activate();
+            defaultLayout = saveState();
+        }
+    }
+};
 
 QLabel* label(const QString& text, const char* role)
 {
@@ -84,7 +102,9 @@ QWidget* projectPanel(StudioSession& session)
     auto* tree = new QTreeWidget;
     tree->setAccessibleName("Project assets");
     tree->setHeaderLabels({"Name", "Type"});
-    tree->setColumnWidth(0, 163);
+    tree->header()->setStretchLastSection(false);
+    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree->setAlternatingRowColors(true);
     layout->addWidget(tree, 1);
     auto* footer = label({}, "muted");
@@ -325,7 +345,7 @@ void addShortcuts(QMainWindow& window, QMenu& menu, StudioSession& session)
 
 std::unique_ptr<QMainWindow> makeWorkspace()
 {
-    auto window = std::make_unique<QMainWindow>();
+    auto window = std::make_unique<WorkspaceWindow>();
     window->setFocusPolicy(Qt::StrongFocus);
     window->setFocus();
     auto* session = new StudioSession(window.get());
@@ -341,14 +361,14 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     window->setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
 
     auto* project = dock(*window, "Project", projectPanel(*session), Qt::TopDockWidgetArea);
-    project->setMinimumWidth(270);
+    project->setMinimumWidth(246);
     auto* controls = dock(*window, "Effect Controls", controlsPanel(*session), Qt::TopDockWidgetArea);
     auto* viewer = dock(*window, "Comp Viewer", makePreview(*session), Qt::TopDockWidgetArea);
     QLineEdit* search = nullptr;
     auto* effects = dock(*window, "Effects && Presets", effectsPanel(search), Qt::TopDockWidgetArea);
     effects->setObjectName("Effects & Presets");
     effects->setMinimumWidth(230);
-    auto* timeline = dock(*window, "Timeline", makeTimeline(*session), Qt::BottomDockWidgetArea);
+    auto* timeline = dock(*window, "Timeline", makeTimelinePanel(*session), Qt::BottomDockWidgetArea);
 
     window->splitDockWidget(project, viewer, Qt::Horizontal);
     window->splitDockWidget(viewer, effects, Qt::Horizontal);
@@ -388,9 +408,11 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     });
     toolbar->addSeparator();
     toolbar->addAction(reset);
-    const QByteArray defaultLayout = window->saveState();
-    QObject::connect(reset, &QAction::triggered, window.get(), [main = window.get(), defaultLayout, project] {
-        main->restoreState(defaultLayout);
+    QObject::connect(reset, &QAction::triggered, window.get(), [main = window.get(), timeline, project] {
+        if (!main->defaultLayout.isEmpty())
+            main->restoreState(main->defaultLayout);
+        if (auto* tracks = timeline->findChild<QWidget*>("timeline-tracks"))
+            static_cast<TimelineWidget*>(tracks)->resetColumns();
         project->raise();
     });
 

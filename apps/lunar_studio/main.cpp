@@ -12,6 +12,7 @@
 #include <QSettings>
 #include <QStyleFactory>
 #include <QTimer>
+#include <QToolButton>
 
 #include <algorithm>
 #include <cstdint>
@@ -204,6 +205,9 @@ int main(int argc, char** argv)
     parser.addHelpOption();
     const QCommandLineOption screenshot("screenshot", "Save the workspace as a PNG and exit.", "path");
     const QCommandLineOption screenshotDir("screenshot-dir", "Save workspace.png in the given directory and exit.", "dir");
+    const QCommandLineOption defaultLayout("default-layout", "Open with the default workspace layout.");
+    const QCommandLineOption graphEditor("graph-editor", "Open the Graph Editor in the default workspace.");
+    const QCommandLineOption captureLayout("capture-layout", "Use a fixed 1600 × 1000 workspace for native capture.");
     const QCommandLineOption viewportBenchmark(
         {"viewport-smoke", "viewport-benchmark"},
         "Present changing frames on the native GPU viewport over >=2s, log metrics, and exit.");
@@ -214,6 +218,9 @@ int main(int argc, char** argv)
         "2200");
     parser.addOption(screenshot);
     parser.addOption(screenshotDir);
+    parser.addOption(defaultLayout);
+    parser.addOption(graphEditor);
+    parser.addOption(captureLayout);
     parser.addOption(viewportBenchmark);
     parser.addOption(durationOption);
     parser.process(app);
@@ -241,14 +248,23 @@ int main(int argc, char** argv)
 
     auto window = makeWorkspace();
     window->resize(1600, 1000);
+    if (parser.isSet(captureLayout))
+        window->setFixedSize(1600, 1000);
+    if (parser.isSet(graphEditor)) {
+        if (auto* toggle = window->findChild<QToolButton*>("timeline-graph-toggle"))
+            toggle->click();
+    }
     if (!wantScreenshot) {
+        const bool restoreLayout = !parser.isSet(defaultLayout) && !parser.isSet(graphEditor)
+            && !parser.isSet(captureLayout);
         QSettings settings;
-        const auto layout = settings.value("workspace/layout").toByteArray();
-        if (!layout.isEmpty())
-            window->restoreState(layout);
+        const auto layout = restoreLayout ? settings.value("workspace/layout").toByteArray() : QByteArray{};
         window->show();
+        if (!layout.isEmpty())
+            QTimer::singleShot(0, window.get(), [main = window.get(), layout] { main->restoreState(layout); });
         const int result = app.exec();
-        settings.setValue("workspace/layout", window->saveState());
+        if (restoreLayout)
+            settings.setValue("workspace/layout", window->saveState());
         return result;
     }
     window->show();

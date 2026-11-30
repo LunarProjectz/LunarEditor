@@ -31,6 +31,7 @@ public:
     void openComposition(lunar::EntityId id);
     void selectLayer(lunar::EntityId id);
     void seek(lunar::TimeTicks time);
+    void seekExact(lunar::TimeTicks time);
     void toggleReveal(Reveal reveal);
     void togglePlayback();
     void setWorkArea(bool start);

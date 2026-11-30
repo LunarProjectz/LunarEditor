@@ -125,6 +125,8 @@ struct LayerTransform {
     [[nodiscard]] friend bool operator==(const LayerTransform&, const LayerTransform&) = default;
 };
 
+enum class LayerQuality { Best, Draft };
+
 struct LayerState {
     EntityId id{next_entity_id()};
     std::string name;
@@ -143,6 +145,7 @@ struct LayerState {
     bool solo{false};
     bool locked{false};
     bool shy{false};
+    LayerQuality quality{LayerQuality::Best};
     double time_stretch{1.0};
     TimeTicks in_point{0};
     TimeTicks out_point{0};

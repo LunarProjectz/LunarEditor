@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -133,8 +134,8 @@ constexpr int kArcLengthMaxDepth = 16;
         return spatial_segment_scale(
             glm::dvec3{from_value.x, from_value.y, 0.0},
             glm::dvec3{to_value.x, to_value.y, 0.0},
-            from.spatial_out,
-            to.spatial_in);
+            glm::dvec3{from.spatial_out.x, from.spatial_out.y, 0.0},
+            glm::dvec3{to.spatial_in.x, to.spatial_in.y, 0.0});
     }
     case PropValueKind::Vec3:
         return spatial_segment_scale(
@@ -178,8 +179,8 @@ constexpr int kArcLengthMaxDepth = 16;
     case PropValueKind::Vec2: {
         const glm::dvec2 from_value = std::get<glm::dvec2>(from.value);
         const glm::dvec2 to_value = std::get<glm::dvec2>(to.value);
-        const glm::dvec3 out_handle = sanitized_handle(from.spatial_out);
-        const glm::dvec3 in_handle = sanitized_handle(to.spatial_in);
+        const glm::dvec3 out_handle = sanitized_handle({from.spatial_out.x, from.spatial_out.y, 0.0});
+        const glm::dvec3 in_handle = sanitized_handle({to.spatial_in.x, to.spatial_in.y, 0.0});
         if (is_zero(out_handle) && is_zero(in_handle)) {
             return make_vec2(glm::dvec2{
                 lerp_component(from_value.x, to_value.x, progress),
@@ -190,8 +191,8 @@ constexpr int kArcLengthMaxDepth = 16;
         const glm::dvec3 end{to_value.x, to_value.y, 0.0};
         const glm::dvec3 point = cubic_point(
             start,
-            start + glm::dvec3{out_handle.x, out_handle.y, 0.0},
-            end + glm::dvec3{in_handle.x, in_handle.y, 0.0},
+            start + out_handle,
+            end + in_handle,
             end,
             progress);
         return make_vec2(glm::dvec2{point.x, point.y});
@@ -261,8 +262,8 @@ constexpr int kArcLengthMaxDepth = 16;
         return spatial_segment_scale(
             glm::dvec3{from_value.x, from_value.y, 0.0},
             glm::dvec3{to_value.x, to_value.y, 0.0},
-            from.spatial_out,
-            to.spatial_in);
+            glm::dvec3{from.spatial_out.x, from.spatial_out.y, 0.0},
+            glm::dvec3{to.spatial_in.x, to.spatial_in.y, 0.0});
     }
     return spatial_segment_scale(
         std::get<glm::dvec3>(from.value),
@@ -348,11 +349,9 @@ double SegmentTiming::evaluate_progress(TimeTicks time) const noexcept {
         return 1.0;
     }
 
-    const long double span = static_cast<long double>(end_time)
-        - static_cast<long double>(start_time);
-    const long double offset = static_cast<long double>(time)
-        - static_cast<long double>(start_time);
-    long double progress = offset / span;
+    const auto span = static_cast<std::uint64_t>(end_time) - static_cast<std::uint64_t>(start_time);
+    const auto offset = static_cast<std::uint64_t>(time) - static_cast<std::uint64_t>(start_time);
+    long double progress = static_cast<long double>(offset) / static_cast<long double>(span);
     if (!(progress > 0.0L)) {
         progress = 0.0L;
     }
@@ -373,10 +372,11 @@ namespace {
     result.start_time = start_time;
     result.end_time = end_time;
 
-    const long double tick_span = static_cast<long double>(end_time)
-        - static_cast<long double>(start_time);
+    const auto tick_span = end_time > start_time
+        ? static_cast<std::uint64_t>(end_time) - static_cast<std::uint64_t>(start_time)
+        : 0U;
     const double dt_seconds =
-        static_cast<double>(tick_span / static_cast<long double>(kTicksPerSecond));
+        static_cast<double>(static_cast<long double>(tick_span) / static_cast<long double>(kTicksPerSecond));
 
     const std::optional<double> scale = segment_value_scale(from, to);
     result.value_scale = scale.value_or(0.0);

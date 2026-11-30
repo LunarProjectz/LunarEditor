@@ -514,6 +514,7 @@ private:
             builder.add_double(node.color.w);
             break;
         case RenderNodeKind::MaskRaster:
+            builder.add_u8(static_cast<std::uint8_t>(node.mask_quality));
             builder.add_u32(static_cast<std::uint32_t>(node.masks.size()));
             for (const auto& mask : node.masks) {
                 builder.add_bool(mask.closed);
@@ -733,6 +734,7 @@ private:
         node.layer_id = layer.id;
         node.debug_name = layer.name.empty() ? "mask" : layer.name + "/mask";
         node.inputs = {input};
+        node.mask_quality = layer.quality;
         node.masks.reserve(layer.masks.size());
         for (const auto& mask : layer.masks) {
             node.masks.push_back(evaluate_mask(mask, layer.id));

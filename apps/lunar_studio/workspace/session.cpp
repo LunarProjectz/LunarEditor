@@ -464,7 +464,15 @@ void StudioSession::seek(TimeTicks time)
         return;
     const auto finalFrame = std::max<std::int64_t>(0, frame_from_ticks(comp->duration, comp->frame_rate) - 1);
     const auto frame = std::clamp<std::int64_t>(frame_from_ticks(time, comp->frame_rate), 0, finalFrame);
-    const auto next = ticks_from_frame(frame, comp->frame_rate);
+    seekExact(ticks_from_frame(frame, comp->frame_rate));
+}
+
+void StudioSession::seekExact(TimeTicks time)
+{
+    const auto comp = snapshot();
+    if (!comp)
+        return;
+    const auto next = std::clamp(time, TimeTicks{0}, comp->duration);
     if (next == playhead_)
         return;
     playhead_ = next;
@@ -545,6 +553,9 @@ void StudioSession::toggleLayerSwitch(int column)
     case 0: layer->enabled = !layer->enabled; break;
     case 1: layer->shy = !layer->shy; break;
     case 2: layer->collapse_transformations = !layer->collapse_transformations; break;
+    case 3:
+        layer->quality = layer->quality == LayerQuality::Best ? LayerQuality::Draft : LayerQuality::Best;
+        break;
     case 4: layer->effects_enabled = !layer->effects_enabled; break;
     case 5: layer->frame_blend = !layer->frame_blend; break;
     case 6: layer->motion_blur = !layer->motion_blur; break;

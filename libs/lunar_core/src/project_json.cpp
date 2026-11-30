@@ -186,6 +186,7 @@ constexpr std::array<std::string_view, 11> kLayerKinds{
     "footage", "solid", "adjustment", "null", "text", "shape", "precomp",
     "camera_3d", "light_3d", "mesh_3d", "particle_system_3d",
 };
+constexpr std::array<std::string_view, 2> kLayerQualities{"best", "draft"};
 constexpr std::array<std::string_view, 15> kBlendModes{
     "normal", "add", "multiply", "screen", "overlay", "soft_light", "hard_light",
     "difference", "exclusion", "color_dodge", "linear_dodge", "darken", "lighten",
@@ -694,6 +695,7 @@ template <typename T, typename Parser>
         {"solo", value.solo},
         {"locked", value.locked},
         {"shy", value.shy},
+        {"quality", enum_to_json(value.quality, kLayerQualities, "layer.quality")},
         {"time_stretch", value.time_stretch},
         {"in_point", value.in_point},
         {"out_point", value.out_point},
@@ -731,6 +733,9 @@ template <typename T, typename Parser>
     result.solo = read_bool(value, "solo", value_path);
     result.locked = read_bool(value, "locked", value_path);
     result.shy = read_bool(value, "shy", value_path);
+    if (value.contains("quality")) {
+        result.quality = enum_from_json<LayerQuality>(value, "quality", kLayerQualities, value_path);
+    }
     result.time_stretch = read_double(value, "time_stretch", value_path);
     result.in_point = read_signed(value, "in_point", value_path);
     result.out_point = read_signed(value, "out_point", value_path);

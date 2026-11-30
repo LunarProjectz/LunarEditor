@@ -103,7 +103,7 @@ struct MaskUniforms {
     float width;
     float height;
     std::uint32_t mask_count;
-    std::uint32_t pad;
+    std::uint32_t subdivisions;
 };
 static_assert(sizeof(MaskUniforms) == 16);
 
@@ -1514,7 +1514,7 @@ struct RenderExecutor::Impl {
         uniforms.width = width;
         uniforms.height = height;
         uniforms.mask_count = static_cast<std::uint32_t>(masks.size());
-        uniforms.pad = 0;
+        uniforms.subdivisions = node.mask_quality == LayerQuality::Draft ? 4U : 16U;
 
         WGPUBuffer uniform = uniform_buffer(&uniforms, sizeof(uniforms), resources);
         WGPUBuffer mask_buffer = storage_buffer(

@@ -534,6 +534,38 @@ TEST_CASE("Parent and mask changes alter the dependent cache keys", "[gpu][dag]"
         != mask_after.nodes[*mask_after_node].cache_key);
 }
 
+TEST_CASE("Layer quality affects cache keys only through mask rasterization", "[gpu][dag]") {
+    CompState comp = make_comp();
+    comp.layers = {make_layer("solid", LayerKind::Solid)};
+    auto& layer = comp.layers.front();
+
+    const auto unmasked_best = compile_render_graph(comp, 0);
+    layer.quality = LayerQuality::Draft;
+    const auto unmasked_draft = compile_render_graph(comp, 0);
+    REQUIRE(unmasked_best.nodes.at(unmasked_best.root).cache_key
+        == unmasked_draft.nodes.at(unmasked_draft.root).cache_key);
+
+    MaskPath mask;
+    mask.vertices = {make_vertex(0, 0), make_vertex(24, 0), make_vertex(24, 24)};
+    layer.masks.push_back(mask);
+    const auto draft = compile_render_graph(comp, 0);
+    layer.quality = LayerQuality::Best;
+    const auto best = compile_render_graph(comp, 0);
+    const auto draft_mask = find_node(draft, RenderNodeKind::MaskRaster, layer.id);
+    const auto best_mask = find_node(best, RenderNodeKind::MaskRaster, layer.id);
+
+    REQUIRE(draft_mask.has_value());
+    REQUIRE(best_mask.has_value());
+    const auto& draft_node = draft.nodes[*draft_mask];
+    const auto& best_node = best.nodes[*best_mask];
+    REQUIRE(draft_node.mask_quality == LayerQuality::Draft);
+    REQUIRE(best_node.mask_quality == LayerQuality::Best);
+    REQUIRE(draft_node.cache_key != best_node.cache_key);
+    REQUIRE(draft.nodes.at(draft_node.inputs.front()).cache_key
+        == best.nodes.at(best_node.inputs.front()).cache_key);
+    REQUIRE(draft.nodes.at(draft.root).cache_key != best.nodes.at(best.root).cache_key);
+}
+
 TEST_CASE("Opaque-layer culling is conservative", "[gpu][dag]") {
     ProjectState project;
     CompState comp = make_comp();

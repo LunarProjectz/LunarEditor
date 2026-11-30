@@ -1,7 +1,7 @@
 struct MaskUniforms {
     resolution: vec2<f32>,
     mask_count: u32,
-    _pad: u32,
+    subdivisions: u32,
 };
 
 struct GpuMask {
@@ -88,8 +88,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             for (var segment_index = 0u; segment_index < mask.segment_count; segment_index += 1u) {
                 let segment = segments[mask.segment_offset + segment_index];
                 var previous = segment.p0;
-                for (var step = 1u; step <= 16u; step += 1u) {
-                    let current = cubic_point(segment, f32(step) / 16.0);
+                for (var step = 1u; step <= uniforms.subdivisions; step += 1u) {
+                    let current = cubic_point(segment, f32(step) / f32(uniforms.subdivisions));
                     if ((previous.y <= p.y && current.y > p.y)
                         || (current.y <= p.y && previous.y > p.y)) {
                         let x_intersection = previous.x

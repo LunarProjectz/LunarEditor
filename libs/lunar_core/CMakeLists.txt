@@ -7,6 +7,7 @@ add_library(lunar_core STATIC
     src/document.cpp
     src/entity_id.cpp
     src/evaluator.cpp
+    src/graph_curve.cpp
     src/project_json.cpp
     src/time.cpp
     src/validate.cpp)

@@ -96,6 +96,7 @@ struct RenderNode {
     std::vector<NodeIndex> inputs;
     std::vector<PixelOp> pixel_ops;
     std::vector<MaskPathValue> masks;
+    LayerQuality mask_quality{LayerQuality::Best};
     std::vector<PropValue> parameters;
     std::vector<std::uint32_t> layer_indices;
     std::uint32_t source_comp_index{kInvalidIndex};

@@ -1,5 +1,6 @@
 #include "lunar/gpu/render_graph.hpp"
 #include "widgets/viewport.hpp"
+#include "widgets/timeline_widget.hpp"
 #include "workspace/session.hpp"
 #include "workspace/workspace.hpp"
 
@@ -9,6 +10,10 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QScrollBar>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QStyleFactory>
@@ -248,7 +253,8 @@ private slots:
 
         QTest::keyClick(window.get(), Qt::Key_P);
         QCOMPARE(session->reveal(), StudioSession::Reveal::Position);
-        QVERIFY(timeline->findChild<QLabel*>()->text().contains("Position"));
+        auto* properties = timeline->findChild<QLabel*>("timeline-revealed-properties");
+        QVERIFY(properties && properties->text().contains("Position"));
         auto* projectTree = project->findChild<QTreeWidget*>();
         QVERIFY(projectTree);
         projectTree->setFocus();
@@ -296,11 +302,11 @@ private slots:
         auto* viewer = window->findChild<QDockWidget*>("Comp Viewer");
         QVERIFY(viewer);
         const auto illustration = viewer->grab().toImage();
-        QTest::mouseClick(tracks, Qt::LeftButton, Qt::NoModifier, QPoint(175, 111));
+        QTest::mouseClick(tracks, Qt::LeftButton, Qt::NoModifier, QPoint(168, 93));
         QVERIFY(!session->snapshot()->layers[1].enabled);
         QVERIFY(illustration != viewer->grab().toImage());
         QCOMPARE(effectTree->topLevelItem(0)->text(0), QString("Deep Glow"));
-        QTest::mouseClick(tracks, Qt::LeftButton, Qt::NoModifier, QPoint(75, 86));
+        QTest::mouseClick(tracks, Qt::LeftButton, Qt::NoModifier, QPoint(75, 71));
         QCOMPARE(effectTree->topLevelItemCount(), 0);
         QTest::keyClick(tracks, Qt::Key_D, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(session->snapshot()->layers.size(), std::size_t{6});
@@ -323,10 +329,171 @@ private slots:
         timeline->hide();
         const auto saved = window->saveState();
         auto restored = makeWorkspace();
+        restored->resize(1600, 1000);
+        restored->show();
         QVERIFY(restored->restoreState(saved));
         QCOMPARE(restored->dockWidgetArea(restored->findChild<QDockWidget*>("Effects & Presets")),
                  Qt::RightDockWidgetArea);
         QVERIFY(restored->findChild<QDockWidget*>("Timeline")->isHidden());
+        const auto actions = restored->findChildren<QAction*>();
+        const auto reset = std::ranges::find_if(actions, [](QAction* action) { return action->text() == "Reset Workspace"; });
+        QVERIFY(reset != actions.end());
+        (*reset)->trigger();
+        QCOMPARE(restored->dockWidgetArea(restored->findChild<QDockWidget*>("Effects & Presets")),
+                 Qt::TopDockWidgetArea);
+        QVERIFY(restored->findChild<QDockWidget*>("Timeline")->isVisible());
+    }
+
+    void timelineEdits()
+    {
+        QSettings().remove("workspace/timelineColumns");
+        StudioSession session;
+        TimelineWidget timeline(session);
+        timeline.resize(1200, 230);
+        timeline.show();
+        const auto original = session.snapshot();
+        auto* scroll = timeline.findChild<QScrollBar*>("timeline-row-scroll");
+        QVERIFY(scroll);
+        constexpr int start = 666;
+        const int end = timeline.width() - scroll->width() - 16;
+        const int middle = (start + end) / 2;
+        const auto y = 87;
+
+        QTest::mousePress(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(end, y));
+        QTest::mouseMove(&timeline, QPoint(middle, y));
+        QCOMPARE(session.snapshot(), original);
+        QTest::mouseRelease(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(middle, y));
+        const auto expected = lunar::ticks_from_frame(
+            lunar::frame_from_ticks(original->duration / 2, original->frame_rate), original->frame_rate);
+        QCOMPARE(session.snapshot()->layers[1].out_point, expected);
+        session.undo();
+        QCOMPARE(session.snapshot()->layers[1].out_point, original->layers[1].out_point);
+
+        QTest::mousePress(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(start, 49));
+        QTest::mouseMove(&timeline, QPoint(middle, 49));
+        QTest::mouseRelease(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(middle, 49));
+        QCOMPARE(session.playhead(), expected);
+
+        const auto key = original->layers[1].opacity.keyframes.front().time;
+        const int diamond = start + static_cast<int>((key * (end - start) + original->duration / 2) / original->duration);
+        QTest::mouseClick(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(diamond, 93));
+        QCOMPARE(session.playhead(), key);
+
+        QTest::mousePress(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(646, 93));
+        QTest::mouseMove(&timeline, QPoint(75, 71));
+        QTest::mouseRelease(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(75, 71));
+        QCOMPARE(session.snapshot()->layers[1].parent_id, original->layers[0].id);
+        session.undo();
+        QCOMPARE(session.snapshot()->layers[1].parent_id, original->layers[1].parent_id);
+
+        const auto choose = [&](int column, const QString& option, bool matte = false) {
+            QTest::mouseClick(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(column, 93));
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu)
+                return false;
+            if (matte) {
+                const auto actions = menu->actions();
+                const auto target = std::ranges::find_if(actions, [](QAction* action) { return action->menu(); });
+                if (target == actions.end())
+                    return false;
+                const auto modes = (*target)->menu()->actions();
+                const auto mode = std::ranges::find_if(modes, [&](QAction* action) { return action->text() == option; });
+                if (mode == modes.end())
+                    return false;
+                (*mode)->trigger();
+            } else {
+                const auto actions = menu->actions();
+                const auto action = std::ranges::find_if(actions, [&](QAction* item) { return item->text() == option; });
+                if (action == actions.end())
+                    return false;
+                (*action)->trigger();
+            }
+            menu->close();
+            return true;
+        };
+        QVERIFY(choose(450, "Multiply"));
+        QCOMPARE(session.snapshot()->layers[1].blend, lunar::BlendMode::Multiply);
+        session.undo();
+        QCOMPARE(session.snapshot()->layers[1].blend, original->layers[1].blend);
+
+        QVERIFY(choose(526, "Luma Inverted", true));
+        QCOMPARE(session.snapshot()->layers[1].track_matte_layer_id, original->layers[0].id);
+        QCOMPARE(session.snapshot()->layers[1].mode, lunar::TrackMatteMode::LumaInverted);
+        session.undo();
+        QCOMPARE(session.snapshot()->layers[1].track_matte_layer_id, original->layers[1].track_matte_layer_id);
+
+        QTest::mousePress(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(154, 47));
+        QTest::mouseMove(&timeline, QPoint(174, 47));
+        QTest::mouseRelease(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(174, 47));
+        QCOMPARE(QSettings().value("workspace/timelineColumns").toList().front().toInt(), 174);
+        TimelineWidget restored(session);
+        restored.resize(1200, 230);
+        restored.show();
+        QTest::mouseMove(&restored, QPoint(174, 47));
+        QCOMPARE(restored.cursor().shape(), Qt::SplitHCursor);
+        restored.resetColumns();
+        QVERIFY(!QSettings().contains("workspace/timelineColumns"));
+    }
+
+    void timelineQuality()
+    {
+        QSettings().remove("workspace/timelineColumns");
+        StudioSession session;
+        TimelineWidget timeline(session);
+        timeline.resize(1200, 230);
+        timeline.show();
+        const auto original = session.snapshot();
+        QCOMPARE(original->layers[1].quality, lunar::LayerQuality::Best);
+
+        const QPoint qualityCell(250, 93);
+        QTest::mouseClick(&timeline, Qt::LeftButton, Qt::NoModifier, qualityCell);
+        QCOMPARE(session.snapshot()->layers[1].quality, lunar::LayerQuality::Draft);
+        QCOMPARE(session.snapshot()->layers[0].quality, original->layers[0].quality);
+        session.undo();
+        QCOMPARE(session.snapshot()->layers[1].quality, lunar::LayerQuality::Best);
+        session.redo();
+        QCOMPARE(session.snapshot()->layers[1].quality, lunar::LayerQuality::Draft);
+        QTest::mouseClick(&timeline, Qt::LeftButton, Qt::NoModifier, qualityCell);
+        QCOMPARE(session.snapshot()->layers[1].quality, lunar::LayerQuality::Best);
+    }
+
+    void timelineVisiblePaint()
+    {
+        class AddLayers final : public lunar::ICommand {
+        public:
+            void apply(lunar::ProjectState& project) override
+            {
+                auto& comp = project.comps.front();
+                originalCount = comp.layers.size();
+                for (int i = 0; i < 2000; ++i) {
+                    lunar::LayerState layer;
+                    layer.name = "Benchmark Layer " + std::to_string(i);
+                    layer.out_point = comp.duration;
+                    comp.layers.push_back(std::move(layer));
+                }
+            }
+            void revert(lunar::ProjectState& project) override { project.comps.front().layers.resize(originalCount); }
+            bool try_merge(const lunar::ICommand&) noexcept override { return false; }
+
+        private:
+            std::size_t originalCount{};
+        };
+
+        StudioSession session;
+        session.execute(std::make_unique<AddLayers>());
+        TimelineWidget timeline(session);
+        timeline.resize(1260, 300);
+        timeline.show();
+        auto* scroll = timeline.findChild<QScrollBar*>("timeline-row-scroll");
+        QVERIFY(scroll && scroll->maximum() > 40000);
+        scroll->setValue(scroll->maximum());
+        QTest::mouseClick(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(50, timeline.height() - 5));
+        QCOMPARE(session.selectedLayer(), session.snapshot()->layers.back().id);
+
+        QImage image(timeline.size(), QImage::Format_RGB32);
+        QBENCHMARK {
+            timeline.render(&image);
+        }
     }
 
     void screenshot()
@@ -362,6 +529,13 @@ int main(int argc, char** argv)
 {
     QApplication app(argc, argv);
     app.setStyle(QStyleFactory::create("Fusion"));
+    QTemporaryDir settings;
+    if (!settings.isValid())
+        return 1;
+    app.setOrganizationName("LunarEditorTest");
+    app.setApplicationName("LunarEditorTest");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
     StudioTest test;
     return QTest::qExec(&test, argc, argv);
 }
