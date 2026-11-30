@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1.
-- Current task: M2.2 effect match-name mapping and importer translation.
-- Build / CTest: M2.1 pending commit; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 211/211 CTest entries.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2.
+- Current task: M2.3 CLI inspection/import wiring.
+- Build / CTest: M2.2 pending commit; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 221/221 CTest entries.
 - Golden Frame PSNR: not applicable; no GPU/shader changes.
 - REA findings: no AE rule recovered; Hopper launch was denied by macOS Apple Events authorization. M2.1 container/semantic layouts are explicitly inferred in `docs/RESEARCH_NOTES.md`.
-- Next step: create the 28-entry AE match-name map and translate parsed effects into Lunar `ProjectState` plus an Import Report.
+- Next step: wire `lunar_cli --inspect <file.aep> --out <file.lunarproj>` and verify synthetic/real fixture import behavior.
 
 ## Session entries
 
@@ -128,3 +128,17 @@ Session in progress on branch `overnight/lunar-build`.
 - RED/GREEN evidence: missing parser source failed configuration; fixture double-wrapping and aggregate syntax were corrected before the parser suite passed.
 - Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 211/211.
 - No real `.aep`/`.aepx` fixtures or REA-verified semantic layouts were available; this limitation is explicit in `docs/RESEARCH_NOTES.md`.
+
+### 2026-11-29 23:00 CST — M2.2 started
+
+- The 28 AE match names and native node IDs are fully enumerated in `docs/SPEC_EFFECTS_AND_AEP.md`; no REA investigation is justified for the mapping table.
+- Translator scope: map raw `EffectInstance` records into an existing `LayerState`, remap entity IDs, preserve unsupported effects, and emit a JSON Import Report. Binary property decoding remains M2.3.
+
+### 2026-11-29 23:02 CST — M2.2 complete
+
+- Added `docs/AE_MATCHNAME_MAP.json` with all 28 V1 AE match names, native node IDs, display names, and native/ML/3D routes.
+- Added a constexpr C++ map plus a test that proves it stays identical to the JSON map.
+- Added effect translation into an existing `LayerState`, fresh effect/parameter IDs, unsupported-effect preserve/skip policy, and route-aware Import Reports.
+- Added strict Import Report JSON roundtrip serialization.
+- Added 10 Catch2 cases covering map completeness/consistency/lookup, all 28 translations, route counts, ID remapping, unsupported effects, missing layers, empty input, and report roundtrip.
+- Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 221/221.

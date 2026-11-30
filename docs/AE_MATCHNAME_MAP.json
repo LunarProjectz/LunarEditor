@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "effects": [
+    {
+      "ae_match_name": "ADBE Brightness & Contrast 2",
+      "native_node_id": "fx.fused.brightness_contrast",
+      "display_name": "Brightness & Contrast",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE CurvesCustom",
+      "native_node_id": "fx.fused.curves",
+      "display_name": "Curves",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE HUE SATURATION",
+      "native_node_id": "fx.fused.hue_sat",
+      "display_name": "Hue/Saturation",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE Change Color",
+      "native_node_id": "fx.fused.change_color",
+      "display_name": "Change Color",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE Fill",
+      "native_node_id": "fx.fused.fill",
+      "display_name": "Fill",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE Invert",
+      "native_node_id": "fx.fused.invert",
+      "display_name": "Invert",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "S_TriTone",
+      "native_node_id": "fx.fused.tritone",
+      "display_name": "TriTone",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE Tile",
+      "native_node_id": "fx.motion_tile",
+      "display_name": "Motion Tile",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "PEDG",
+      "native_node_id": "fx.deep_glow",
+      "display_name": "Deep Glow",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "PEDG2",
+      "native_node_id": "fx.deep_glow",
+      "display_name": "Deep Glow",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE Glo2",
+      "native_node_id": "fx.deep_glow",
+      "display_name": "Deep Glow",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "S_BlurMoCurves",
+      "native_node_id": "fx.blur_mocurves",
+      "display_name": "BlurMoCurves",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "S_EdgeRays",
+      "native_node_id": "fx.edge_rays",
+      "display_name": "Edge Rays",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE Sharpen",
+      "native_node_id": "fx.unsharp_mask",
+      "display_name": "Unsharp Mask",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE Unsharp Mask2",
+      "native_node_id": "fx.unsharp_mask",
+      "display_name": "Unsharp Mask",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE Turbulent Displace",
+      "native_node_id": "fx.uv_displace",
+      "display_name": "Turbulent Displace",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "BCC Ripple Dissolve",
+      "native_node_id": "fx.ripple_dissolve",
+      "display_name": "Ripple Dissolve",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE Drop Shadow",
+      "native_node_id": "fx.drop_shadow",
+      "display_name": "Drop Shadow",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "S_DropShadow",
+      "native_node_id": "fx.drop_shadow",
+      "display_name": "Drop Shadow",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "ADBE Bevel Alpha",
+      "native_node_id": "fx.bevel_alpha",
+      "display_name": "Bevel Alpha",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "BCC4LED",
+      "native_node_id": "fx.stylize_led",
+      "display_name": "LED",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "S_JpegDamage",
+      "native_node_id": "fx.stylize_jpeg",
+      "display_name": "JPEG Damage",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "S_TextureFolded",
+      "native_node_id": "fx.stylize_folded",
+      "display_name": "Texture Folded",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "S_JitterFrames",
+      "native_node_id": "dag.time_jitter",
+      "display_name": "Time Jitter",
+      "route": "native"
+    },
+    {
+      "ae_match_name": "Twixtor 45 Lite",
+      "native_node_id": "ml.optical_flow_retime",
+      "display_name": "Optical Flow Retime",
+      "route": "ml"
+    },
+    {
+      "ae_match_name": "Smart Motion Blur 3.x",
+      "native_node_id": "ml.optical_flow_mblur",
+      "display_name": "Optical Flow Motion Blur",
+      "route": "ml"
+    },
+    {
+      "ae_match_name": "ADBE Samurai",
+      "native_node_id": "ml.ai_roto",
+      "display_name": "AI Roto",
+      "route": "ml"
+    },
+    {
+      "ae_match_name": "VIDEOCOPILOT 3DArray",
+      "native_node_id": "scene3d.replicator_group",
+      "display_name": "3D Array",
+      "route": "scene3d"
+    }
+  ]
+}

@@ -42,8 +42,12 @@ catch_discover_tests(lunar_core_portable_time_tests
     DISCOVERY_MODE PRE_TEST
     PROPERTIES LABELS "unit;core;portable")
 
-add_executable(lunar_aep_tests aep_parser_test.cpp)
+add_executable(lunar_aep_tests
+    aep_effect_map_test.cpp
+    aep_parser_test.cpp
+    aep_translator_test.cpp)
 target_link_libraries(lunar_aep_tests PRIVATE lunar_io_aep Catch2::Catch2WithMain)
+target_compile_definitions(lunar_aep_tests PRIVATE LUNAR_PROJECT_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 catch_discover_tests(lunar_aep_tests
     TEST_PREFIX "unit/aep/"
     DISCOVERY_MODE PRE_TEST
