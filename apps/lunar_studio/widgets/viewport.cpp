@@ -43,12 +43,19 @@ std::filesystem::path resolveShaderDirectory()
     if (const char* env = std::getenv("LUNAR_SHADER_DIR"); env != nullptr && env[0] != '\0') {
         return std::filesystem::path(env);
     }
-    const std::filesystem::path configured(LUNAR_SHADER_DIR);
     std::error_code ec;
+    const QDir appDir(QCoreApplication::applicationDirPath());
+    for (const QString& rel : {QStringLiteral("../Resources/shaders"), QStringLiteral("shaders")}) {
+        const std::filesystem::path bundled = QDir::cleanPath(appDir.filePath(rel)).toStdString();
+        if (std::filesystem::is_directory(bundled, ec)) {
+            return bundled;
+        }
+    }
+    const std::filesystem::path configured(LUNAR_SHADER_DIR);
     if (std::filesystem::is_directory(configured, ec)) {
         return configured;
     }
-    QDir dir(QCoreApplication::applicationDirPath());
+    QDir dir(appDir);
     for (int depth = 0; depth < 6; ++depth) {
         const std::filesystem::path candidate = dir.filePath("shaders").toStdString();
         if (std::filesystem::is_directory(candidate, ec)) {

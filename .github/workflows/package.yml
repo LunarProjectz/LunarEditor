@@ -1,0 +1,136 @@
+name: Package Installers (DMG & EXE)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_macos:
+        description: "Build macOS arm64 .dmg"
+        required: false
+        type: boolean
+        default: false
+      build_windows:
+        description: "Build Windows x64 .exe installer & portable zip"
+        required: false
+        type: boolean
+        default: true
+  push:
+    branches:
+      - "overnight/lunar-build"
+    tags:
+      - "v*"
+
+jobs:
+  windows-exe:
+    name: Windows x64 (.exe)
+    if: github.event_name != 'workflow_dispatch' || inputs.build_windows
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      VCPKG_ROOT: C:\vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\.vcpkg-bincache
+      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}\\.vcpkg-bincache,readwrite"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt 6.8 (MSVC 2022 x64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          host: "windows"
+          target: "desktop"
+          arch: "win64_msvc2022_64"
+
+      - name: Prepare vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-win64-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-win64-
+
+      - name: Sync vcpkg to manifest baseline
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
+          $baseline = (Get-Content vcpkg.json | ConvertFrom-Json).'builtin-baseline'
+          Write-Host "Ensuring vcpkg baseline $baseline ..."
+          git -C "$env:VCPKG_ROOT" fetch --depth=1 origin $baseline
+          git -C "$env:VCPKG_ROOT" checkout $baseline
+          if (-not (Test-Path "$env:VCPKG_ROOT\vcpkg.exe")) {
+            & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+          }
+
+      - name: Configure Windows x64 Release
+        shell: pwsh
+        run: |
+          cmake --preset win-x64-release `
+            -DCMAKE_PREFIX_PATH="$env:Qt6_DIR" `
+            -DLUNAR_BUILD_STUDIO=ON `
+            -DBUILD_TESTING=OFF
+
+      - name: Build LunarEditor (Release)
+        shell: pwsh
+        run: |
+          cmake --build --preset win-x64-release --target lunar_studio --parallel
+
+      - name: Package Windows .exe installer & portable zip
+        shell: pwsh
+        run: |
+          .\packaging\windows\build_windows.ps1 -Version "0.1.0"
+
+      - name: Upload Windows .exe artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: LunarEditor-Windows-x64
+          path: |
+            dist/LunarEditor-*-Windows-x64-Setup.exe
+            dist/LunarEditor-*-Windows-x64-Portable.zip
+            dist/win64-stage/LunarEditor.exe
+          if-no-files-found: error
+
+  macos-dmg:
+    name: macOS arm64 (.dmg)
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_macos) || startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-14
+    timeout-minutes: 90
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/.vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-bincache
+      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg-bincache,readwrite"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt6 and Ninja via Homebrew
+        run: |
+          brew install ninja qtbase
+
+      - name: Prepare vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-macos-arm64-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-macos-arm64-
+
+      - name: Sync vcpkg to manifest baseline
+        run: |
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          BASELINE=$(python3 -c "import json; print(json.load(open('vcpkg.json'))['builtin-baseline'])")
+          git clone https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+          git -C "$VCPKG_ROOT" checkout "$BASELINE"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+      - name: Configure & Build macOS arm64 DMG
+        run: |
+          cmake --preset macos-arm64-release -DLUNAR_BUILD_STUDIO=ON -DBUILD_TESTING=OFF
+          chmod +x packaging/macos/build_dmg.sh
+          ./packaging/macos/build_dmg.sh
+
+      - name: Upload macOS .dmg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LunarEditor-macOS-arm64
+          path: dist/LunarEditor-*-macOS-*.dmg
+          if-no-files-found: error
