@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "fx.fused.tritone",
+  "display_name": "TriTone",
+  "shader": "shaders/fx/fused_pixel_ops.wgsl",
+  "parameters": [
+    {"name": "shadows", "label": "Shadows", "type": "color", "default": [0.0, 0.0, 0.0]},
+    {"name": "midtones", "label": "Midtones", "type": "color", "default": [0.5, 0.5, 0.5]},
+    {"name": "highlights", "label": "Highlights", "type": "color", "default": [1.0, 1.0, 1.0]},
+    {"name": "blend", "label": "Blend with Original", "type": "float", "default": 100.0, "min": 0.0, "max": 100.0, "step": 0.1}
+  ]
+}

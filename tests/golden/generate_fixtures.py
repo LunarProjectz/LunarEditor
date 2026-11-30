@@ -25,6 +25,7 @@ def main() -> None:
     write_frame("solid_linear_8.rgba", 8, 8, 0, [64, 128, 191, 255])
     write_frame("blend_multiply_4.rgba", 4, 4, 0, [38, 38, 38, 255])
     write_frame("matte_alpha_4.rgba", 4, 4, 0, [140, 153, 166, 255])
+    write_frame("fused_invert_4.rgba", 4, 4, 0, [191, 191, 191, 255])
 
 
 if __name__ == "__main__":

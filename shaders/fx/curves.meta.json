@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "fx.fused.curves",
+  "display_name": "Curves",
+  "shader": "shaders/fx/fused_pixel_ops.wgsl",
+  "parameters": [
+    {"name": "red_curve", "label": "Red", "type": "curve", "default": "identity"},
+    {"name": "green_curve", "label": "Green", "type": "curve", "default": "identity"},
+    {"name": "blue_curve", "label": "Blue", "type": "curve", "default": "identity"},
+    {"name": "alpha_curve", "label": "Alpha", "type": "curve", "default": "identity"}
+  ]
+}

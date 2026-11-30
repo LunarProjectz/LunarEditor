@@ -230,8 +230,42 @@ struct GoldenScene {
     return scene;
 }
 
+[[nodiscard]] GoldenScene fused_invert_scene() {
+    GoldenScene scene;
+    scene.name = "fused-invert";
+    CompState comp = make_comp(4, 4, glm::dvec4(0.0, 0.0, 0.0, 1.0));
+    Asset asset = make_solid(4, 4, glm::dvec4(0.25, 0.25, 0.25, 1.0));
+    scene.project.assets.push_back(asset);
+    LayerState layer = make_layer(asset.id, "invert");
+
+    EffectInstance effect;
+    effect.match_name = "fx.fused.invert";
+    effect.name = "Invert";
+    effect.parameters = {
+        make_animated_property("invert_red", make_bool(true)),
+        make_animated_property("invert_green", make_bool(true)),
+        make_animated_property("invert_blue", make_bool(true)),
+        make_animated_property("blend", make_number(100.0)),
+    };
+    layer.effects.push_back(std::move(effect));
+    comp.layers = {layer};
+    scene.project.comps.push_back(comp);
+    scene.config.width = 4;
+    scene.config.height = 4;
+    scene.config.precision = Precision::Half;
+    scene.config.include_display_transform = false;
+    scene.fixture = "fused_invert_4.rgba";
+    return scene;
+}
+
 [[nodiscard]] std::vector<GoldenScene> golden_scenes() {
-    return {solid_scene(), display_scene(), blend_scene(), matte_scene()};
+    return {
+        solid_scene(),
+        display_scene(),
+        blend_scene(),
+        matte_scene(),
+        fused_invert_scene(),
+    };
 }
 
 } // namespace

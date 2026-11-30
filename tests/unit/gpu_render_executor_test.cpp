@@ -81,6 +81,20 @@ struct GpuContext {
     return config;
 }
 
+void add_fused_effect(
+    LayerState& layer,
+    std::string match_name,
+    std::vector<PropValue> parameters) {
+    EffectInstance effect;
+    effect.match_name = std::move(match_name);
+    effect.name = effect.match_name;
+    for (PropValue& parameter : parameters) {
+        effect.parameters.push_back(
+            make_animated_property("param", std::move(parameter)));
+    }
+    layer.effects.push_back(std::move(effect));
+}
+
 void require_pixel(
     const RenderReadback& frame,
     std::uint32_t x,
@@ -89,6 +103,7 @@ void require_pixel(
     float tolerance = 0.003F) {
     REQUIRE(x < frame.width);
     REQUIRE(y < frame.height);
+    CAPTURE(x, y);
     const glm::vec4& actual = frame.pixels[static_cast<std::size_t>(y) * frame.width + x];
     REQUIRE(actual.x == Catch::Approx(expected.x).margin(tolerance));
     REQUIRE(actual.y == Catch::Approx(expected.y).margin(tolerance));
@@ -366,6 +381,222 @@ TEST_CASE("Render executor supports full-precision targets", "[gpu][render]") {
         RenderContext{&project, nullptr});
     const RenderReadback frame = context->executor->render(graph);
     require_pixel(frame, 2, 2, glm::vec4(0.125, 0.25, 0.5, 1.0), 0.0001F);
+}
+
+TEST_CASE("Fused pixel ops match their parameter contracts", "[gpu][render][fx]") {
+    const auto context = make_context();
+    if (!context) {
+        SKIP("no Dawn GPU adapter is available");
+    }
+
+    const auto render_effect = [&](glm::dvec4 input, std::string match_name, std::vector<PropValue> parameters) {
+        ProjectState project;
+        CompState comp = make_comp(2, 2, glm::dvec4(0.0, 0.0, 0.0, 1.0));
+        project.comps.push_back(comp);
+        Asset asset = make_solid_asset(2, 2, input);
+        project.assets.push_back(asset);
+        LayerState layer = make_solid_layer(asset.id);
+        add_fused_effect(layer, std::move(match_name), std::move(parameters));
+        project.comps[0].layers = {layer};
+        const RenderGraph graph = compile_render_graph(
+            project.comps[0],
+            0,
+            linear_config(2, 2),
+            RenderContext{&project, nullptr});
+        return context->executor->render(graph);
+    };
+
+    SECTION("brightness and contrast") {
+        const RenderReadback frame = render_effect(
+            glm::dvec4(0.5, 0.5, 0.5, 1.0),
+            "fx.fused.brightness_contrast",
+            {make_number(10.0), make_number(0.0), make_bool(false)});
+        require_pixel(frame, 0, 0, glm::vec4(0.6, 0.6, 0.6, 1.0));
+    }
+
+    SECTION("invert") {
+        const RenderReadback frame = render_effect(
+            glm::dvec4(0.25, 0.25, 0.25, 1.0),
+            "fx.fused.invert",
+            {make_bool(true), make_bool(true), make_bool(true), make_number(100.0)});
+        require_pixel(frame, 0, 0, glm::vec4(0.75, 0.75, 0.75, 1.0));
+    }
+
+    SECTION("fill") {
+        const RenderReadback frame = render_effect(
+            glm::dvec4(0.25, 0.25, 0.25, 1.0),
+            "fx.fused.fill",
+            {make_vec3(glm::dvec3(0.5, 0.6, 0.7)), make_number(100.0)});
+        require_pixel(frame, 0, 0, glm::vec4(0.5, 0.6, 0.7, 1.0));
+    }
+
+    SECTION("curves LUTs") {
+        CurveLUT red;
+        CurveLUT green;
+        CurveLUT blue;
+        CurveLUT alpha;
+        red.samples.fill(0.75F);
+        green.samples.fill(0.5F);
+        blue.samples.fill(0.25F);
+        alpha.samples.fill(1.0F);
+        const RenderReadback frame = render_effect(
+            glm::dvec4(0.25, 0.25, 0.25, 1.0),
+            "fx.fused.curves",
+            {make_curve(red), make_curve(green), make_curve(blue), make_curve(alpha)});
+        require_pixel(frame, 0, 0, glm::vec4(0.75, 0.5, 0.25, 1.0));
+    }
+
+    SECTION("hue saturation") {
+        std::vector<PropValue> parameters(25, make_number(0.0));
+        parameters[0] = make_number(120.0);
+        const RenderReadback frame = render_effect(
+            glm::dvec4(1.0, 0.0, 0.0, 1.0),
+            "fx.fused.hue_sat",
+            std::move(parameters));
+        require_pixel(frame, 0, 0, glm::vec4(0.0, 1.0, 0.0, 1.0), 0.01F);
+    }
+
+    SECTION("change color") {
+        const RenderReadback frame = render_effect(
+            glm::dvec4(1.0, 0.0, 0.0, 1.0),
+            "fx.fused.change_color",
+            {
+                make_vec3(glm::dvec3(1.0, 0.0, 0.0)),
+                make_number(120.0),
+                make_number(0.0),
+                make_number(0.0),
+                make_number(20.0),
+                make_number(10.0),
+            });
+        require_pixel(frame, 0, 0, glm::vec4(0.0, 1.0, 0.0, 1.0), 0.01F);
+    }
+
+    SECTION("tri-tone shadows") {
+        const RenderReadback frame = render_effect(
+            glm::dvec4(0.0, 0.0, 0.0, 1.0),
+            "fx.fused.tritone",
+            {
+                make_vec3(glm::dvec3(1.0, 0.0, 0.0)),
+                make_vec3(glm::dvec3(0.0, 1.0, 0.0)),
+                make_vec3(glm::dvec3(0.0, 0.0, 1.0)),
+                make_number(100.0),
+            });
+        require_pixel(frame, 0, 0, glm::vec4(1.0, 0.0, 0.0, 1.0), 0.01F);
+    }
+
+    SECTION("tri-tone midtones") {
+        const RenderReadback frame = render_effect(
+            glm::dvec4(0.5, 0.5, 0.5, 1.0),
+            "fx.fused.tritone",
+            {
+                make_vec3(glm::dvec3(1.0, 0.0, 0.0)),
+                make_vec3(glm::dvec3(0.0, 1.0, 0.0)),
+                make_vec3(glm::dvec3(0.0, 0.0, 1.0)),
+                make_number(100.0),
+            });
+        require_pixel(frame, 0, 0, glm::vec4(0.0, 1.0, 0.0, 1.0), 0.01F);
+    }
+
+    SECTION("tri-tone highlights") {
+        const RenderReadback frame = render_effect(
+            glm::dvec4(1.0, 1.0, 1.0, 1.0),
+            "fx.fused.tritone",
+            {
+                make_vec3(glm::dvec3(1.0, 0.0, 0.0)),
+                make_vec3(glm::dvec3(0.0, 1.0, 0.0)),
+                make_vec3(glm::dvec3(0.0, 0.0, 1.0)),
+                make_number(100.0),
+            });
+        require_pixel(frame, 0, 0, glm::vec4(0.0, 0.0, 1.0, 1.0), 0.01F);
+    }
+}
+
+TEST_CASE("Multiple fused ops keep independent parameter blocks", "[gpu][render][fx]") {
+    const auto context = make_context();
+    if (!context) {
+        SKIP("no Dawn GPU adapter is available");
+    }
+
+    ProjectState project;
+    CompState comp = make_comp(2, 2, glm::dvec4(0.0, 0.0, 0.0, 1.0));
+    project.comps.push_back(comp);
+    Asset asset = make_solid_asset(2, 2, glm::dvec4(1.0, 0.0, 0.0, 1.0));
+    project.assets.push_back(asset);
+    LayerState layer = make_solid_layer(asset.id);
+
+    std::vector<PropValue> hue_parameters(25, make_number(0.0));
+    hue_parameters[0] = make_number(120.0);
+    add_fused_effect(layer, "fx.fused.hue_sat", std::move(hue_parameters));
+    add_fused_effect(
+        layer,
+        "fx.fused.invert",
+        {make_bool(true), make_bool(true), make_bool(true), make_number(100.0)});
+    project.comps[0].layers = {layer};
+
+    const RenderGraph graph = compile_render_graph(
+        project.comps[0],
+        0,
+        linear_config(2, 2),
+        RenderContext{&project, nullptr});
+    const RenderReadback frame = context->executor->render(graph);
+    require_pixel(frame, 0, 0, glm::vec4(1.0, 0.0, 1.0, 1.0), 0.01F);
+}
+
+TEST_CASE("Motion Tile wraps the sampled layer", "[gpu][render][fx]") {
+    const auto context = make_context();
+    if (!context) {
+        SKIP("no Dawn GPU adapter is available");
+    }
+
+    ProjectState project;
+    CompState comp = make_comp(4, 4, glm::dvec4(0.0, 0.0, 0.0, 1.0));
+    project.comps.push_back(comp);
+    Asset asset = make_solid_asset(4, 4, glm::dvec4(1.0, 0.0, 0.0, 1.0));
+    project.assets.push_back(asset);
+    LayerState layer = make_solid_layer(asset.id);
+    MaskPath left_half;
+    left_half.vertices = {
+        MaskVertex{glm::dvec2(0.0, 0.0), glm::dvec2(0.0), glm::dvec2(0.0), false},
+        MaskVertex{glm::dvec2(2.0, 0.0), glm::dvec2(0.0), glm::dvec2(0.0), false},
+        MaskVertex{glm::dvec2(2.0, 4.0), glm::dvec2(0.0), glm::dvec2(0.0), false},
+        MaskVertex{glm::dvec2(0.0, 4.0), glm::dvec2(0.0), glm::dvec2(0.0), false},
+    };
+    layer.masks.push_back(left_half);
+    add_fused_effect(
+        layer,
+        "fx.motion_tile",
+        {
+            make_number(50.0),
+            make_number(100.0),
+            make_number(0.0),
+            make_number(0.0),
+            make_number(0.0),
+            make_number(1.0),
+        });
+    project.comps[0].layers = {layer};
+
+    const RenderGraph graph = compile_render_graph(
+        project.comps[0],
+        0,
+        linear_config(4, 4),
+        RenderContext{&project, nullptr});
+    NodeIndex pixel_node = kInvalidNode;
+    for (NodeIndex index = 0; index < graph.nodes.size(); ++index) {
+        if (graph.nodes[index].kind == RenderNodeKind::PixelOp
+            && graph.nodes[index].layer_id == layer.id) {
+            pixel_node = index;
+            break;
+        }
+    }
+    REQUIRE(pixel_node != kInvalidNode);
+    REQUIRE(graph.nodes[pixel_node].pixel_ops.size() == 1);
+    REQUIRE(graph.nodes[pixel_node].pixel_ops[0].kind == PixelOpKind::MotionTile);
+    REQUIRE(graph.nodes[pixel_node].pixel_ops[0].parameters.size() == 6);
+    const RenderReadback frame = context->executor->render(graph);
+    require_pixel(frame, 0, 0, glm::vec4(1.0, 0.0, 0.0, 1.0));
+    require_pixel(frame, 1, 0, glm::vec4(0.0, 0.0, 0.0, 1.0));
+    require_pixel(frame, 2, 0, glm::vec4(1.0, 0.0, 0.0, 1.0));
+    require_pixel(frame, 3, 0, glm::vec4(0.0, 0.0, 0.0, 1.0));
 }
 
 TEST_CASE("Render executor matches the 15 blend-mode formulas", "[gpu][render]") {

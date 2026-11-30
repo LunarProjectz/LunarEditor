@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "fx.fused.brightness_contrast",
+  "display_name": "Brightness & Contrast",
+  "shader": "shaders/fx/fused_pixel_ops.wgsl",
+  "parameters": [
+    {"name": "brightness", "label": "Brightness", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "contrast", "label": "Contrast", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "use_legacy", "label": "Use Legacy", "type": "bool", "default": false}
+  ]
+}

@@ -1,6 +1,9 @@
 find_package(Catch2 3 REQUIRED CONFIG)
 
-add_executable(lunar_unit_tests cli_options_test.cpp test_cli_run.cpp)
+add_executable(lunar_unit_tests
+    cli_options_test.cpp
+    fx_metadata_test.cpp
+    test_cli_run.cpp)
 target_link_libraries(lunar_unit_tests PRIVATE lunar_cli_options Catch2::Catch2WithMain)
 target_compile_definitions(lunar_unit_tests PRIVATE
     LUNAR_EXPECTED_VERSION="${PROJECT_VERSION}"
@@ -131,7 +134,7 @@ add_test(NAME lunar_cli.run_golden_tests
         "-DLUNAR_CLI_EXECUTABLE=$<TARGET_FILE:lunar_cli>"
         "-DLUNAR_CLI_ARGUMENTS=--run-golden-tests"
         -DLUNAR_CLI_EXPECTED_EXIT=0
-        "-DLUNAR_CLI_EXPECTED_STDOUT=golden tests passed: 4 scenes"
+        "-DLUNAR_CLI_EXPECTED_STDOUT=golden tests passed: 5 scenes"
         -DLUNAR_CLI_EXPECTED_STDERR_EMPTY=TRUE
         -P "${CMAKE_CURRENT_LIST_DIR}/cli_process_check.cmake")
 set_tests_properties(lunar_cli.run_golden_tests PROPERTIES LABELS "cli;gpu;golden")

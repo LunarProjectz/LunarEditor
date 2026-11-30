@@ -29,6 +29,7 @@ enum class ShaderId : std::size_t {
     Mask,
     Blend,
     Display,
+    FusedPixelOps,
 };
 
 enum class LayoutId : std::size_t {
@@ -135,6 +136,23 @@ struct GpuSegment {
 };
 static_assert(sizeof(GpuSegment) == 32);
 
+struct FusedUniforms {
+    std::uint32_t op_count{0};
+    std::uint32_t has_transform{0};
+    float width{0.0F};
+    float height{0.0F};
+    glm::mat4 inverse_transform{1.0F};
+    std::array<std::array<std::uint32_t, 4>, 8> kinds{};
+    std::array<std::array<float, 4>, 256> params{};
+    std::array<std::array<float, 4>, 2048> curve_lut{};
+};
+static_assert(sizeof(FusedUniforms) == 37072);
+
+struct FusedBindGroups {
+    WGPUBindGroup input{nullptr};
+    WGPUBindGroup params{nullptr};
+};
+
 struct MapState {
     bool done{false};
     bool ok{false};
@@ -181,14 +199,36 @@ struct RenderExecutor::Impl {
     GpuDevice* device{nullptr};
     TexturePool* textures{nullptr};
     std::filesystem::path shader_directory;
-    std::array<std::unique_ptr<ShaderModule>, 5> shaders{};
+    std::array<std::unique_ptr<ShaderModule>, 6> shaders{};
     std::array<WGPUBindGroupLayout, 4> bind_group_layouts{};
     std::array<WGPUPipelineLayout, 4> pipeline_layouts{};
     std::array<std::array<WGPURenderPipeline, 2>, 5> pipelines{};
+    WGPUBindGroupLayout fused_input_layout{nullptr};
+    WGPUBindGroupLayout fused_params_layout{nullptr};
+    WGPUPipelineLayout fused_pipeline_layout{nullptr};
+    std::array<WGPURenderPipeline, 2> fused_pipelines{};
     TextureLease dummy_texture{};
     WGPUTextureView dummy_view{nullptr};
 
     ~Impl() {
+        for (WGPURenderPipeline& pipeline : fused_pipelines) {
+            if (pipeline != nullptr) {
+                wgpuRenderPipelineRelease(pipeline);
+                pipeline = nullptr;
+            }
+        }
+        if (fused_pipeline_layout != nullptr) {
+            wgpuPipelineLayoutRelease(fused_pipeline_layout);
+            fused_pipeline_layout = nullptr;
+        }
+        if (fused_params_layout != nullptr) {
+            wgpuBindGroupLayoutRelease(fused_params_layout);
+            fused_params_layout = nullptr;
+        }
+        if (fused_input_layout != nullptr) {
+            wgpuBindGroupLayoutRelease(fused_input_layout);
+            fused_input_layout = nullptr;
+        }
         for (auto& entry : pipelines) {
             for (WGPURenderPipeline& pipeline : entry) {
                 if (pipeline != nullptr) {
@@ -304,6 +344,19 @@ struct RenderExecutor::Impl {
         for (std::size_t index = 0; index < pipeline_layouts.size(); ++index) {
             pipeline_layouts[index] = create_pipeline_layout(bind_group_layouts[index]);
         }
+
+        fused_input_layout = create_bind_group_layout({texture_entry(0), sampler_entry(1)});
+        fused_params_layout = create_bind_group_layout({uniform_entry(0)});
+        WGPUBindGroupLayout fused_layouts[2] = {fused_input_layout, fused_params_layout};
+        WGPUPipelineLayoutDescriptor fused_descriptor = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+        fused_descriptor.label = sv("lunar-fused-pipeline-layout");
+        fused_descriptor.bindGroupLayoutCount = 2;
+        fused_descriptor.bindGroupLayouts = fused_layouts;
+        fused_descriptor.immediateSize = 0;
+        fused_pipeline_layout = wgpuDeviceCreatePipelineLayout(device->device(), &fused_descriptor);
+        if (fused_pipeline_layout == nullptr) {
+            throw std::runtime_error("failed to create the fused pixel-op pipeline layout");
+        }
     }
 
     [[nodiscard]] LayoutId layout_for(ShaderId shader) const noexcept {
@@ -317,13 +370,47 @@ struct RenderExecutor::Impl {
             return LayoutId::Mask;
         case ShaderId::Blend:
             return LayoutId::Blend;
+        case ShaderId::FusedPixelOps:
+            return LayoutId::Solid;
         }
         return LayoutId::Solid;
     }
 
     [[nodiscard]] WGPURenderPipeline pipeline_for(ShaderId shader, Precision precision) {
-        const auto shader_index = static_cast<std::size_t>(shader);
         const auto precision_index = static_cast<std::size_t>(precision);
+        if (shader == ShaderId::FusedPixelOps) {
+            WGPURenderPipeline& pipeline = fused_pipelines[precision_index];
+            if (pipeline != nullptr) {
+                return pipeline;
+            }
+            WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
+            target.format = texture_format(precision);
+            WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
+            fragment.module = shaders[static_cast<std::size_t>(ShaderId::FusedPixelOps)]->get();
+            fragment.entryPoint = sv("fs_main");
+            fragment.targetCount = 1;
+            fragment.targets = &target;
+            WGPURenderPipelineDescriptor descriptor = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+            descriptor.label = sv("lunar-fused-pipeline");
+            descriptor.layout = fused_pipeline_layout;
+            descriptor.vertex.module = fragment.module;
+            descriptor.vertex.entryPoint = sv("vs_main");
+            descriptor.vertex.bufferCount = 0;
+            descriptor.vertex.buffers = nullptr;
+            descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+            descriptor.primitive.stripIndexFormat = WGPUIndexFormat_Undefined;
+            descriptor.primitive.frontFace = WGPUFrontFace_CCW;
+            descriptor.primitive.cullMode = WGPUCullMode_None;
+            descriptor.multisample.count = 1;
+            descriptor.fragment = &fragment;
+            pipeline = wgpuDeviceCreateRenderPipeline(device->device(), &descriptor);
+            if (pipeline == nullptr) {
+                throw std::runtime_error("failed to create the fused pixel-op pipeline");
+            }
+            return pipeline;
+        }
+
+        const auto shader_index = static_cast<std::size_t>(shader);
         WGPURenderPipeline& pipeline = pipelines[shader_index][precision_index];
         if (pipeline != nullptr) {
             return pipeline;
@@ -403,13 +490,13 @@ struct RenderExecutor::Impl {
             resources);
     }
 
-    [[nodiscard]] WGPUBindGroup create_bind_group(
-        LayoutId layout,
+    [[nodiscard]] WGPUBindGroup create_bind_group_with_layout(
+        WGPUBindGroupLayout layout,
         const std::vector<WGPUBindGroupEntry>& entries,
         FrameResources& resources) {
         WGPUBindGroupDescriptor descriptor = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
         descriptor.label = sv("lunar-bind-group");
-        descriptor.layout = bind_group_layouts[static_cast<std::size_t>(layout)];
+        descriptor.layout = layout;
         descriptor.entryCount = entries.size();
         descriptor.entries = entries.data();
         WGPUBindGroup bind_group = wgpuDeviceCreateBindGroup(device->device(), &descriptor);
@@ -418,6 +505,16 @@ struct RenderExecutor::Impl {
         }
         resources.bind_groups.push_back(bind_group);
         return bind_group;
+    }
+
+    [[nodiscard]] WGPUBindGroup create_bind_group(
+        LayoutId layout,
+        const std::vector<WGPUBindGroupEntry>& entries,
+        FrameResources& resources) {
+        return create_bind_group_with_layout(
+            bind_group_layouts[static_cast<std::size_t>(layout)],
+            entries,
+            resources);
     }
 
     [[nodiscard]] WGPUBindGroupEntry buffer_entry(
@@ -445,7 +542,8 @@ struct RenderExecutor::Impl {
         WGPUCommandEncoder encoder,
         WGPUTextureView output,
         WGPURenderPipeline pipeline,
-        WGPUBindGroup bind_group) {
+        WGPUBindGroup bind_group,
+        WGPUBindGroup second_bind_group = nullptr) {
         WGPURenderPassColorAttachment attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
         attachment.view = output;
         attachment.resolveTarget = nullptr;
@@ -465,6 +563,9 @@ struct RenderExecutor::Impl {
         }
         wgpuRenderPassEncoderSetPipeline(pass, pipeline);
         wgpuRenderPassEncoderSetBindGroup(pass, 0, bind_group, 0, nullptr);
+        if (second_bind_group != nullptr) {
+            wgpuRenderPassEncoderSetBindGroup(pass, 1, second_bind_group, 0, nullptr);
+        }
         wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
         wgpuRenderPassEncoderEnd(pass);
         wgpuRenderPassEncoderRelease(pass);
@@ -523,6 +624,274 @@ struct RenderExecutor::Impl {
                 texture_entry_binding(2, input_view(graph, node, 0, node_views)),
             },
             resources);
+    }
+
+    [[nodiscard]] static float scalar_value(const PropValue& value, float fallback) noexcept {
+        if (const auto* number = std::get_if<double>(&value)) {
+            return static_cast<float>(*number);
+        }
+        if (const auto* boolean = std::get_if<bool>(&value)) {
+            return *boolean ? 1.0F : 0.0F;
+        }
+        return fallback;
+    }
+
+    [[nodiscard]] static glm::vec3 color_value(
+        const PropValue& value,
+        glm::vec3 fallback) noexcept {
+        if (const auto* color = std::get_if<glm::dvec3>(&value)) {
+            return glm::vec3(*color);
+        }
+        return fallback;
+    }
+
+    [[nodiscard]] static std::array<float, 32> default_params(PixelOpKind kind) noexcept {
+        std::array<float, 32> values{};
+        switch (kind) {
+        case PixelOpKind::BrightnessContrast:
+            break;
+        case PixelOpKind::Curves:
+            break;
+        case PixelOpKind::HueSaturation:
+            values[5] = 100.0F; // colorize saturation
+            values[6] = 50.0F;  // colorize lightness
+            break;
+        case PixelOpKind::ChangeColor:
+            values[0] = 1.0F;
+            values[6] = 20.0F;
+            values[7] = 10.0F;
+            break;
+        case PixelOpKind::Fill:
+            values[0] = 1.0F;
+            values[3] = 100.0F;
+            break;
+        case PixelOpKind::Invert:
+            values[0] = 1.0F;
+            values[1] = 1.0F;
+            values[2] = 1.0F;
+            values[3] = 100.0F;
+            break;
+        case PixelOpKind::TriTone:
+            values[3] = 0.5F;
+            values[4] = 0.5F;
+            values[5] = 0.5F;
+            values[6] = 1.0F;
+            values[7] = 1.0F;
+            values[8] = 1.0F;
+            values[9] = 100.0F;
+            break;
+        case PixelOpKind::MotionTile:
+            values[0] = 100.0F;
+            values[1] = 100.0F;
+            values[2] = 0.5F;
+            values[3] = 0.5F;
+            values[4] = 0.0F;
+            values[5] = 1.0F; // wrap
+            break;
+        case PixelOpKind::Transform:
+            break;
+        }
+        return values;
+    }
+
+    static void pack_fused_op(
+        FusedUniforms& uniforms,
+        std::uint32_t index,
+        const PixelOp& op) {
+        const std::uint32_t base = index * 32U;
+        const auto& parameters = op.parameters;
+        const auto scalar_at = [&](std::size_t parameter, float fallback) {
+            return parameter < parameters.size()
+                ? scalar_value(parameters[parameter], fallback)
+                : fallback;
+        };
+        const auto set = [&](std::uint32_t slot, float value) {
+            uniforms.params[base + slot][0] = value;
+        };
+        const auto current = [&](std::uint32_t slot) {
+            return uniforms.params[base + slot][0];
+        };
+
+        switch (op.kind) {
+        case PixelOpKind::BrightnessContrast:
+            set(0, scalar_at(0, current(0)));
+            set(1, scalar_at(1, current(1)));
+            set(2, scalar_at(2, current(2)));
+            break;
+        case PixelOpKind::Curves:
+            for (std::uint32_t channel = 0; channel < 4U; ++channel) {
+                if (channel >= parameters.size()) {
+                    continue;
+                }
+                const auto* curve = std::get_if<CurveLUT>(&parameters[channel]);
+                if (curve == nullptr) {
+                    continue;
+                }
+                for (std::uint32_t sample = 0; sample < CurveLUT::kSampleCount; ++sample) {
+                    uniforms.curve_lut[index * CurveLUT::kSampleCount + sample][channel]
+                        = curve->samples[sample];
+                }
+            }
+            break;
+        case PixelOpKind::HueSaturation:
+            for (std::uint32_t slot = 0; slot < 25U; ++slot) {
+                set(slot, scalar_at(slot, current(slot)));
+            }
+            break;
+        case PixelOpKind::ChangeColor:
+            if (!parameters.empty()) {
+                const glm::vec3 color = color_value(
+                    parameters[0],
+                    glm::vec3(current(0), current(1), current(2)));
+                set(0, color.r);
+                set(1, color.g);
+                set(2, color.b);
+            }
+            set(3, scalar_at(1, current(3)));
+            set(4, scalar_at(2, current(4)));
+            set(5, scalar_at(3, current(5)));
+            set(6, scalar_at(4, current(6)));
+            set(7, scalar_at(5, current(7)));
+            break;
+        case PixelOpKind::Fill:
+            if (!parameters.empty()) {
+                const glm::vec3 color = color_value(
+                    parameters[0],
+                    glm::vec3(current(0), current(1), current(2)));
+                set(0, color.r);
+                set(1, color.g);
+                set(2, color.b);
+            }
+            set(3, scalar_at(1, current(3)));
+            break;
+        case PixelOpKind::Invert:
+            set(0, scalar_at(0, current(0)));
+            set(1, scalar_at(1, current(1)));
+            set(2, scalar_at(2, current(2)));
+            set(3, scalar_at(3, current(3)));
+            break;
+        case PixelOpKind::TriTone:
+            if (parameters.size() > 0) {
+                const glm::vec3 color = color_value(
+                    parameters[0],
+                    glm::vec3(current(0), current(1), current(2)));
+                set(0, color.r);
+                set(1, color.g);
+                set(2, color.b);
+            }
+            if (parameters.size() > 1) {
+                const glm::vec3 color = color_value(
+                    parameters[1],
+                    glm::vec3(current(3), current(4), current(5)));
+                set(3, color.r);
+                set(4, color.g);
+                set(5, color.b);
+            }
+            if (parameters.size() > 2) {
+                const glm::vec3 color = color_value(
+                    parameters[2],
+                    glm::vec3(current(6), current(7), current(8)));
+                set(6, color.r);
+                set(7, color.g);
+                set(8, color.b);
+            }
+            set(9, scalar_at(3, current(9)));
+            break;
+        case PixelOpKind::MotionTile:
+            for (std::uint32_t slot = 0; slot < 6U; ++slot) {
+                set(slot, scalar_at(slot, current(slot)));
+            }
+            break;
+        case PixelOpKind::Transform:
+            break;
+        }
+    }
+
+    [[nodiscard]] FusedBindGroups draw_fused(
+        const RenderGraph& graph,
+        const RenderNode& node,
+        const std::vector<WGPUTextureView>& node_views,
+        FrameResources& resources) {
+        FusedUniforms uniforms;
+        uniforms.width = static_cast<float>(width_);
+        uniforms.height = static_cast<float>(height_);
+        for (std::uint32_t table = 0; table < 8U; ++table) {
+            for (std::uint32_t sample = 0; sample < CurveLUT::kSampleCount; ++sample) {
+                const float value =
+                    static_cast<float>(sample) / static_cast<float>(CurveLUT::kSampleCount - 1);
+                for (std::uint32_t channel = 0; channel < 4U; ++channel) {
+                    uniforms.curve_lut[table * CurveLUT::kSampleCount + sample][channel] = value;
+                }
+            }
+        }
+
+        glm::dmat4 world(1.0);
+        bool has_transform = false;
+        std::uint32_t op_count = 0;
+        for (const PixelOp& op : node.pixel_ops) {
+            if (op.kind == PixelOpKind::Transform) {
+                world = world * op.matrix;
+                has_transform = true;
+                continue;
+            }
+            if (op_count >= 8U) {
+                throw std::runtime_error("fused pixel-op chain exceeds eight stages");
+            }
+            const std::uint32_t base = op_count * 32U;
+            const std::array<float, 32> defaults = default_params(op.kind);
+            for (std::uint32_t slot = 0; slot < 32U; ++slot) {
+                uniforms.params[base + slot][0] = defaults[slot];
+            }
+            pack_fused_op(uniforms, op_count, op);
+            uniforms.kinds[op_count] = {
+                static_cast<std::uint32_t>(op.kind),
+                op.kind == PixelOpKind::MotionTile ? 1U : 0U,
+                0U,
+                0U,
+            };
+            ++op_count;
+        }
+        uniforms.op_count = op_count;
+
+        if (has_transform) {
+            glm::dmat4 scale(1.0);
+            scale[0][0] = 1.0 / static_cast<double>(width_);
+            scale[1][1] = 1.0 / static_cast<double>(height_);
+            glm::dmat4 inverse_scale(1.0);
+            inverse_scale[0][0] = static_cast<double>(width_);
+            inverse_scale[1][1] = static_cast<double>(height_);
+            const glm::dmat4 normalized = scale * world * inverse_scale;
+            const glm::dmat4 inverse = glm::inverse(normalized);
+            for (glm::length_t column = 0; column < 4; ++column) {
+                for (glm::length_t row = 0; row < 4; ++row) {
+                    const double value = inverse[column][row];
+                    if (!std::isfinite(value)) {
+                        throw std::runtime_error("fused transform matrix is singular");
+                    }
+                    uniforms.inverse_transform[column][row] = static_cast<float>(value);
+                }
+            }
+            uniforms.has_transform = 1;
+        }
+
+        WGPUBuffer buffer = uniform_buffer(&uniforms, sizeof(uniforms), resources);
+        WGPUBindGroupEntry sampler = WGPU_BIND_GROUP_ENTRY_INIT;
+        sampler.binding = 1;
+        sampler.sampler = sampler_;
+
+        FusedBindGroups result;
+        result.input = create_bind_group_with_layout(
+            fused_input_layout,
+            {
+                texture_entry_binding(0, input_view(graph, node, 0, node_views)),
+                sampler,
+            },
+            resources);
+        result.params = create_bind_group_with_layout(
+            fused_params_layout,
+            {buffer_entry(0, buffer, sizeof(uniforms))},
+            resources);
+        return result;
     }
 
     [[nodiscard]] WGPUBindGroup draw_mask(
@@ -763,12 +1132,6 @@ struct RenderExecutor::Impl {
             case RenderNodeKind::OCIODisplay:
                 break;
             case RenderNodeKind::PixelOp:
-                for (const PixelOp& op : node.pixel_ops) {
-                    if (op.kind != PixelOpKind::Transform) {
-                        throw std::runtime_error(
-                            "PixelOp color stages are implemented in M4.1");
-                    }
-                }
                 break;
             case RenderNodeKind::MediaDecode:
             case RenderNodeKind::TextRaster:
@@ -780,7 +1143,7 @@ struct RenderExecutor::Impl {
             case RenderNodeKind::Precomp:
                 throw std::runtime_error(
                     "cannot render " + std::string(render_node_kind_name(node.kind))
-                    + " in M3.3");
+                    + " with the current executor");
             }
         }
 
@@ -839,10 +1202,29 @@ struct RenderExecutor::Impl {
                     shader = ShaderId::Mask;
                     bind_group = draw_mask(graph, node, node_views, resources);
                     break;
-                case RenderNodeKind::PixelOp:
+                case RenderNodeKind::PixelOp: {
+                    bool only_transform = true;
+                    for (const PixelOp& op : node.pixel_ops) {
+                        if (op.kind != PixelOpKind::Transform) {
+                            only_transform = false;
+                            break;
+                        }
+                    }
+                    if (!only_transform) {
+                        const FusedBindGroups groups =
+                            draw_fused(graph, node, node_views, resources);
+                        encode_pass(
+                            encoder,
+                            node_views[index],
+                            pipeline_for(ShaderId::FusedPixelOps, precision),
+                            groups.input,
+                            groups.params);
+                        continue;
+                    }
                     shader = ShaderId::Transform;
                     bind_group = draw_transform(graph, node, node_views, resources);
                     break;
+                }
                 case RenderNodeKind::CompositeBlend:
                     shader = ShaderId::Blend;
                     bind_group = draw_blend(graph, node, node_views, resources);
@@ -1006,12 +1388,13 @@ std::unique_ptr<RenderExecutor> RenderExecutor::create(
         throw std::runtime_error("failed to create the node sampler");
     }
 
-    const std::array<const char*, 5> shader_files = {
+    const std::array<const char*, 6> shader_files = {
         "solid_color.wgsl",
         "transform.wgsl",
         "mask_raster.wgsl",
         "blend.wgsl",
         "ocio_display.wgsl",
+        "fx/fused_pixel_ops.wgsl",
     };
     for (std::size_t index = 0; index < shader_files.size(); ++index) {
         impl->shaders[index] = ShaderModule::create(

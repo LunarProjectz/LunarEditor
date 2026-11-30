@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "fx.fused.change_color",
+  "display_name": "Change Color",
+  "shader": "shaders/fx/fused_pixel_ops.wgsl",
+  "parameters": [
+    {"name": "target_color", "label": "Color to Change", "type": "color", "default": [1.0, 0.0, 0.0]},
+    {"name": "hue", "label": "Hue", "type": "float", "default": 0.0, "min": -180.0, "max": 180.0, "step": 0.1},
+    {"name": "lightness", "label": "Lightness", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "saturation", "label": "Saturation", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "tolerance", "label": "Tolerance", "type": "float", "default": 20.0, "min": 0.0, "max": 100.0, "step": 0.1},
+    {"name": "softness", "label": "Softness", "type": "float", "default": 10.0, "min": 0.0, "max": 100.0, "step": 0.1}
+  ]
+}

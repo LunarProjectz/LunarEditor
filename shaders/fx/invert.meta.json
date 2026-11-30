@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "fx.fused.invert",
+  "display_name": "Invert",
+  "shader": "shaders/fx/fused_pixel_ops.wgsl",
+  "parameters": [
+    {"name": "invert_red", "label": "Red", "type": "bool", "default": true},
+    {"name": "invert_green", "label": "Green", "type": "bool", "default": true},
+    {"name": "invert_blue", "label": "Blue", "type": "bool", "default": true},
+    {"name": "blend", "label": "Blend with Original", "type": "float", "default": 100.0, "min": 0.0, "max": 100.0, "step": 0.1}
+  ]
+}

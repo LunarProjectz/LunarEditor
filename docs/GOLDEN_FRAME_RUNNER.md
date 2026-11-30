@@ -12,7 +12,7 @@ frame to exact `TimeTicks`, compiles the M3.2 DAG, executes it with
 `RenderExecutor`, and writes an 8-bit RGBA PNG. The display transform is applied
 for this output path and the internal target is `RGBA16Float`.
 
-`--run-golden-tests` runs four built-in analytic scenes:
+`--run-golden-tests` runs five built-in analytic scenes:
 
 | Scene | Content | Target |
 |---|---|---|
@@ -20,6 +20,7 @@ for this output path and the internal target is `RGBA16Float`.
 | `ocio-gray` | ACEScg 0.18 grey | 32×32, fixed ACEScg→sRGB |
 | `blend-multiply` | Multiply over 0.2 grey | 4×4, linear |
 | `alpha-matte` | 50% alpha track matte | 4×4, linear |
+| `fused-invert` | fused Invert pixel op | 4×4, linear |
 
 Each scene is compared against a `LUNARGF1` RGBA8 fixture. PSNR is computed over
 the RGB channels with MAX = 1.0; a scene fails below **45.0 dB**. Output reports

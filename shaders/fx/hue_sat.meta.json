@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "fx.fused.hue_sat",
+  "display_name": "Hue/Saturation",
+  "shader": "shaders/fx/fused_pixel_ops.wgsl",
+  "parameters": [
+    {"name": "master_hue", "label": "Master Hue", "type": "float", "default": 0.0, "min": -180.0, "max": 180.0, "step": 0.1},
+    {"name": "master_saturation", "label": "Master Saturation", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "master_lightness", "label": "Master Lightness", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "colorize", "label": "Colorize", "type": "bool", "default": false},
+    {"name": "colorize_hue", "label": "Colorize Hue", "type": "float", "default": 0.0, "min": 0.0, "max": 360.0, "step": 0.1},
+    {"name": "colorize_saturation", "label": "Colorize Saturation", "type": "float", "default": 100.0, "min": 0.0, "max": 100.0, "step": 0.1},
+    {"name": "colorize_lightness", "label": "Colorize Lightness", "type": "float", "default": 50.0, "min": 0.0, "max": 100.0, "step": 0.1},
+    {"name": "reds_hue", "label": "Reds Hue", "type": "float", "default": 0.0, "min": -180.0, "max": 180.0, "step": 0.1},
+    {"name": "reds_saturation", "label": "Reds Saturation", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "reds_lightness", "label": "Reds Lightness", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "yellows_hue", "label": "Yellows Hue", "type": "float", "default": 0.0, "min": -180.0, "max": 180.0, "step": 0.1},
+    {"name": "yellows_saturation", "label": "Yellows Saturation", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "yellows_lightness", "label": "Yellows Lightness", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "greens_hue", "label": "Greens Hue", "type": "float", "default": 0.0, "min": -180.0, "max": 180.0, "step": 0.1},
+    {"name": "greens_saturation", "label": "Greens Saturation", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "greens_lightness", "label": "Greens Lightness", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "cyans_hue", "label": "Cyans Hue", "type": "float", "default": 0.0, "min": -180.0, "max": 180.0, "step": 0.1},
+    {"name": "cyans_saturation", "label": "Cyans Saturation", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "cyans_lightness", "label": "Cyans Lightness", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "blues_hue", "label": "Blues Hue", "type": "float", "default": 0.0, "min": -180.0, "max": 180.0, "step": 0.1},
+    {"name": "blues_saturation", "label": "Blues Saturation", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "blues_lightness", "label": "Blues Lightness", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "magentas_hue", "label": "Magentas Hue", "type": "float", "default": 0.0, "min": -180.0, "max": 180.0, "step": 0.1},
+    {"name": "magentas_saturation", "label": "Magentas Saturation", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1},
+    {"name": "magentas_lightness", "label": "Magentas Lightness", "type": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 0.1}
+  ]
+}

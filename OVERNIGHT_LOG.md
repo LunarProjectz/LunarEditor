@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3, M3.4.
-- Current task: Milestone 3 audit complete; M4.1 fused pixel ops is next.
-- Build / CTest: M3.4 + audit checkpoint `7fac99b`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 287/287 CTest entries, including golden PSNR tests.
-- Golden Frame PSNR: `lunar_cli --run-golden-tests` passes four analytic scenes at ≥45 dB; `--render-frame` writes PNG; `tests/golden` participates in CTest.
-- REA findings: no AE rule recovered; M2 import fidelity remains bounded as documented in `docs/RESEARCH_NOTES.md`.
-- Next step: audit Milestone 3 for architecture/precision/warning/scope issues, then implement M4.1 fused pixel ops and `.meta.json` descriptors.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3, M3.4, M4.1.
+- Current task: M4.2 multi-pass compute shaders (`DeepGlow`, `BlurMoCurves`, `EdgeRays`, `UnsharpMask`, `TurbulentDisplace`, `RippleDissolve`).
+- Build / CTest: M4.1 checkpoint `14dd9e6`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 291/291 CTest entries.
+- Golden Frame PSNR: `lunar_cli --run-golden-tests` passes five analytic scenes at ≥45 dB, including fused Invert; `--render-frame` writes PNG.
+- REA findings: no AE rule recovered; M2 import fidelity remains bounded and M4.1 parameter order/labels are clean-room.
+- Next step: implement the M4.2 multi-pass compute effects, then extend the golden scenes.
 
 ## Session entries
 
@@ -238,3 +238,14 @@ Session in progress on branch `overnight/lunar-build`.
 - Findings: no CRITICAL or HIGH issues inside the documented M3 boundary. Medium/low boundaries are explicitly documented: fixed colorimetric ACEScg→sRGB rather than full OCIO config/ODT, nearest-neighbour sampling only, raw `LUNARGF1` golden references rather than PNG/EXR references, SDR display clamping, and no adapterless CLI success path.
 - Hardening: unit GPU device tests now skip cleanly when no adapter/backend is available; the headless executor carries an explicit no-interactive-readback contract.
 - Audit result: Milestone 3 is complete and internally consistent with the documented boundaries.
+
+### 2026-11-30 16:10 CST — M4.1 complete
+
+- Added `shaders/fx/fused_pixel_ops.wgsl`, a single fullscreen pass implementing BrightnessContrast, Curves, HueSat, ChangeColor, Fill, Invert, TriTone, and MotionTile.
+- The pass follows the effect contract with input texture/sampler in group 0 and a uniform parameter block in group 1. Each op gets a fixed 32-slot block; eight 256-entry RGBA curve tables support multiple Curves stages in one fused node.
+- Added eight `shaders/fx/*.meta.json` descriptors with ids, labels, parameter types/defaults/ranges, and the runtime parameter order. Added `fx_metadata_test.cpp` to pin the descriptor set and counts.
+- Extended `RenderExecutor` with the fused pipeline, two bind groups, parameter packing, CurveLUT upload, transform composition, and MotionTile UV handling. Pure Transform PixelOps still use the M3.3 transform pass.
+- Added executor coverage for all eight ops, multi-op parameter-block isolation, all TriTone bands, CurveLUTs, hue rotation, Change Color, and MotionTile wrapping. Added a fused-invert analytic golden scene.
+- Documented the shader, metadata schema, parameter order, formulas, and clean-room boundaries in `docs/FX_PIXEL_OPS.md`.
+- macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 291/291.
+- Known boundary: AE parameter ordering/labels and exact effect formulas are unverified; parameter order is a LunarEditor contract. Multi-pass ComputeFX remains M4.2/M4.3.
