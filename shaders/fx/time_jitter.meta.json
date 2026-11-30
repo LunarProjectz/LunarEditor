@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "dag.time_jitter",
+  "display_name": "Time Jitter",
+  "shader": "dag.time_jitter",
+  "parameters": [
+    {"name": "offset_frames", "label": "Offset Frames", "type": "float", "default": 1.0, "min": -100.0, "max": 100.0, "step": 1.0},
+    {"name": "seed", "label": "Seed", "type": "float", "default": 0.0, "min": 0.0, "max": 1000.0, "step": 1.0}
+  ]
+}

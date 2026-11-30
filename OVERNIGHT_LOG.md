@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3, M3.4, M4.1, M4.2.
-- Current task: M4.3 layer styles and stylize shaders (`DropShadow`, `BevelAlpha`, `BCC4LED`, `JpegDamage`, `TextureFolded`, `dag.time_jitter`).
-- Build / CTest: M4.2 checkpoint `ec337ba`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 294/294 CTest entries.
-- Golden Frame PSNR: `lunar_cli --run-golden-tests` passes six analytic scenes at ≥45 dB, including fused Invert and compute-identity Deep Glow.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3, M3.4, M4.1, M4.2, M4.3.
+- Current task: Milestone 4 complete; run the Milestone 4 self-audit, then start M5.1.
+- Build / CTest: M4.3 checkpoint `793d7a7`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 296/296 CTest entries.
+- Golden Frame PSNR: `lunar_cli --run-golden-tests` passes eleven analytic scenes at ≥45 dB, including every M4.3 neutral-style scene.
 - REA findings: no AE rule recovered; M2 import fidelity remains bounded and M4 parameter order/labels are clean-room.
-- Next step: implement M4.3 layer styles/stylize compute shaders and `dag.time_jitter`, then add golden coverage per effect.
+- Next step: audit Milestone 4, then build the M5.1 Qt workspace.
 
 ## Session entries
 
@@ -259,3 +259,13 @@ Session in progress on branch `overnight/lunar-build`.
 - Added neutral pass-through tests for all six effects and a four-pass DeepGlow combine test. Added a `compute-identity` golden scene to `lunar_cli --run-golden-tests`.
 - macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 294/294.
 - Known boundary: DeepGlow is a separable-blur approximation rather than a true dual-Kawase mip chain; blur/rays/noise/dissolve formulas are clean-room approximations, and compute effects currently require Half precision.
+
+### 2026-11-30 19:20 CST — M4.3 complete
+
+- Extended the compute pipeline with DropShadow, BevelAlpha, StylizeLed, StylizeJpeg, and StylizeFolded entry points.
+- DropShadow uses four passes: offset alpha silhouette -> horizontal blur -> vertical blur -> under-composite. BevelAlpha derives a normal from alpha gradients; LED quantizes cells with shape masks; JPEG Damage block-quantizes and can drop blocks; Texture Folded perturbs a procedural value-noise normal.
+- Added five `.meta.json` descriptors and a `time_jitter.meta.json` descriptor. Extended `fx_metadata_test.cpp` and neutral compute coverage to all eleven effects.
+- Implemented `dag.time_jitter` as a zero-cost source-time offset in the DAG compiler: `offset_frames` is evaluated at the current time and applied in `layer_source_time`; no pixel or plugin node is emitted. Added a source-time regression test.
+- Added neutral golden scenes for all five M4.3 effects, bringing `lunar_cli --run-golden-tests` to eleven scenes.
+- macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 296/296.
+- Known boundary: all M4.3 visual algorithms are documented clean-room approximations, not verified AE/plugin behavior; compute effects remain Half-precision and the Time Jitter seed is reserved.

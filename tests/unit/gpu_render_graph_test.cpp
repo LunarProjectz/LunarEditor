@@ -553,6 +553,20 @@ TEST_CASE("Track matte modes change the composite key without duplicating the ma
     REQUIRE(matte_id != target_id);
 }
 
+TEST_CASE("Time jitter offsets the footage source time", "[gpu][dag]") {
+    CompState comp = make_comp();
+    comp.frame_rate = RationalFps(24, 1);
+    LayerState footage = make_layer("footage", LayerKind::Footage);
+    add_effect(footage, "dag.time_jitter", 2.0);
+    comp.layers = {footage};
+
+    const RenderGraph graph = compile_render_graph(comp, 0);
+    const auto source = find_node(graph, RenderNodeKind::MediaDecode, footage.id);
+    REQUIRE(source.has_value());
+    REQUIRE(graph.nodes[*source].source_time == ticks_from_frame(2, comp.frame_rate));
+    REQUIRE(nodes_of(graph, RenderNodeKind::PluginIPC).empty());
+}
+
 TEST_CASE("Display transform can be disabled for intermediate comps", "[gpu][dag]") {
     CompState comp = make_comp();
     comp.layers = {make_layer("layer", LayerKind::Solid)};

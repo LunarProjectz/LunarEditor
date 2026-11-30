@@ -254,3 +254,147 @@ fn ripple_dissolve_main(@builtin(global_invocation_id) id: vec3<u32>) {
     let result = sample_input(clamp(uv + direction * wave * texel, vec2<f32>(0.0), vec2<f32>(1.0)));
     textureStore(output_texture, id.xy, vec4<f32>(result.rgb * (1.0 - dissolve), result.a * (1.0 - dissolve)));
 }
+
+
+@compute @workgroup_size(8, 8)
+fn drop_shadow_main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= uniforms.width || id.y >= uniforms.height) {
+        return;
+    }
+    let uv = uv_for(id);
+    let distance = uniforms.values[0].x;
+    let angle = radians(uniforms.values[0].y);
+    let softness = uniforms.values[0].z;
+    let color = vec3<f32>(uniforms.values[1].x, uniforms.values[1].y, uniforms.values[1].z);
+    let opacity = uniforms.values[2].x / 100.0;
+    let texel = vec2<f32>(1.0 / f32(uniforms.width), 1.0 / f32(uniforms.height));
+
+    var result = vec4<f32>(0.0);
+    if (uniforms.stage == 0u) {
+        let offset = vec2<f32>(cos(angle), sin(angle)) * distance * texel;
+        let shadow = sample_input(uv - offset);
+        let alpha = clamp(shadow.a * opacity, 0.0, 1.0);
+        result = vec4<f32>(color * alpha, alpha);
+    } else if (uniforms.stage == 1u) {
+        result = average_blur(uv, softness, true);
+    } else if (uniforms.stage == 2u) {
+        result = average_blur(uv, softness, false);
+    } else {
+        let source = sample_input(uv);
+        let shadow = sample_secondary(uv);
+        result = source + vec4<f32>(shadow.rgb * (1.0 - source.a), shadow.a * (1.0 - source.a));
+    }
+    textureStore(output_texture, id.xy, result);
+}
+
+@compute @workgroup_size(8, 8)
+fn bevel_alpha_main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= uniforms.width || id.y >= uniforms.height) {
+        return;
+    }
+    let uv = uv_for(id);
+    let depth = uniforms.values[0].x;
+    let intensity = uniforms.values[0].y / 100.0;
+    let angle = radians(uniforms.values[0].z);
+    let light_color = vec3<f32>(uniforms.values[1].x, uniforms.values[1].y, uniforms.values[1].z);
+    let source = sample_input(uv);
+    if (intensity <= 0.0) {
+        textureStore(output_texture, id.xy, source);
+        return;
+    }
+    let texel = vec2<f32>(1.0 / f32(uniforms.width), 1.0 / f32(uniforms.height));
+    let left = sample_input(uv - vec2<f32>(texel.x, 0.0)).a;
+    let right = sample_input(uv + vec2<f32>(texel.x, 0.0)).a;
+    let up = sample_input(uv - vec2<f32>(0.0, texel.y)).a;
+    let down = sample_input(uv + vec2<f32>(0.0, texel.y)).a;
+    let normal = normalize(vec3<f32>((left - right) * depth, (up - down) * depth, 1.0));
+    let light = normalize(vec3<f32>(cos(angle), sin(angle), 0.75));
+    let diffuse = max(dot(normal, light), 0.0);
+    let halfway = normalize(light + vec3<f32>(0.0, 0.0, 1.0));
+    let specular = pow(max(dot(normal, halfway), 0.0), 24.0);
+    let highlight = light_color * (diffuse * 0.6 + specular * 0.4) * intensity * source.a;
+    textureStore(output_texture, id.xy, source + vec4<f32>(highlight, 0.0));
+}
+
+@compute @workgroup_size(8, 8)
+fn stylize_led_main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= uniforms.width || id.y >= uniforms.height) {
+        return;
+    }
+    let uv = uv_for(id);
+    let cell_size = max(uniforms.values[0].x, 1.0);
+    let intensity = uniforms.values[0].y / 100.0;
+    let glow = uniforms.values[0].z / 100.0;
+    let tint = vec3<f32>(uniforms.values[1].x, uniforms.values[1].y, uniforms.values[1].z);
+    let shape = u32(uniforms.values[2].x);
+    let source = sample_input(uv);
+    if (intensity <= 0.0) {
+        textureStore(output_texture, id.xy, source);
+        return;
+    }
+    let resolution = vec2<f32>(f32(uniforms.width), f32(uniforms.height));
+    let cell = floor(uv * resolution / cell_size);
+    let cell_center = (cell + vec2<f32>(0.5)) * cell_size / resolution;
+    let cell_uv = fract(uv * resolution / cell_size) - vec2<f32>(0.5);
+    let pixel = sample_input(cell_center);
+    var mask = 1.0;
+    if (shape == 1u) {
+        mask = step(length(cell_uv), 0.5);
+    } else if (shape == 2u) {
+        mask = step(length(max(abs(cell_uv) - vec2<f32>(0.25), vec2<f32>(0.0))), 0.35);
+    }
+    let lit = pixel.rgb * tint * (1.0 + glow * 2.0) * mask;
+    let result = mix(source.rgb, lit, intensity);
+    textureStore(output_texture, id.xy, vec4<f32>(result, source.a));
+}
+
+@compute @workgroup_size(8, 8)
+fn stylize_jpeg_main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= uniforms.width || id.y >= uniforms.height) {
+        return;
+    }
+    let uv = uv_for(id);
+    let amount = clamp(uniforms.values[0].x / 100.0, 0.0, 1.0);
+    let block_size = max(uniforms.values[0].y, 2.0);
+    let block_drop = uniforms.values[0].w / 100.0;
+    let source = sample_input(uv);
+    if (amount <= 0.0 && block_drop <= 0.0) {
+        textureStore(output_texture, id.xy, source);
+        return;
+    }
+    let resolution = vec2<f32>(f32(uniforms.width), f32(uniforms.height));
+    let block = floor(uv * resolution / block_size);
+    let center = (block + vec2<f32>(0.5)) * block_size / resolution;
+    let pixel = sample_input(center);
+    let levels = max(3.0, 32.0 - amount * 28.0);
+    let quantized = floor(pixel.rgb * levels + vec3<f32>(0.5)) / levels;
+    let drop = step(hash2(block), block_drop);
+    let damaged = vec3<f32>(quantized * (1.0 - drop));
+    textureStore(output_texture, id.xy, vec4<f32>(mix(source.rgb, damaged, amount), source.a));
+}
+
+@compute @workgroup_size(8, 8)
+fn stylize_folded_main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= uniforms.width || id.y >= uniforms.height) {
+        return;
+    }
+    let uv = uv_for(id);
+    let scale = uniforms.values[0].x;
+    let strength = uniforms.values[0].y / 100.0;
+    let angle = radians(uniforms.values[0].z);
+    let light_color = vec3<f32>(uniforms.values[1].x, uniforms.values[1].y, uniforms.values[1].z);
+    let seed = uniforms.values[2].x;
+    let source = sample_input(uv);
+    if (strength <= 0.0) {
+        textureStore(output_texture, id.xy, source);
+        return;
+    }
+    let point = uv * scale + vec2<f32>(seed);
+    let noise_x = fbm(point, 2.0) - 0.5;
+    let noise_y = fbm(point + vec2<f32>(41.3, 17.7), 2.0) - 0.5;
+    let normal = normalize(vec3<f32>(noise_x * strength, noise_y * strength, 1.0));
+    let light = normalize(vec3<f32>(cos(angle), sin(angle), 0.8));
+    let shade = max(dot(normal, light), 0.0);
+    let result = source + vec4<f32>(light_color * shade * strength * source.a, 0.0);
+    textureStore(output_texture, id.xy, result);
+}

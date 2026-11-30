@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "fx.stylize_led",
+  "display_name": "LED",
+  "shader": "shaders/fx/compute_effects.wgsl",
+  "parameters": [
+    {"name": "cell_size", "label": "Cell Size", "type": "float", "default": 8.0, "min": 1.0, "max": 128.0, "step": 1.0},
+    {"name": "intensity", "label": "Intensity", "type": "float", "default": 50.0, "min": 0.0, "max": 100.0, "step": 0.1},
+    {"name": "glow", "label": "Glow", "type": "float", "default": 10.0, "min": 0.0, "max": 100.0, "step": 0.1},
+    {"name": "tint", "label": "Tint", "type": "color", "default": [1.0, 1.0, 1.0]},
+    {"name": "shape", "label": "Shape", "type": "enum", "default": "square", "options": ["square", "circle", "rounded"]}
+  ]
+}

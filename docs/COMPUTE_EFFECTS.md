@@ -42,6 +42,30 @@ Intermediate targets are `RGBA16Float` storage textures owned by
 effects currently require `Precision::Half`; a Full-precision graph containing a
 ComputeFX node is rejected explicitly.
 
+## M4.3 layer styles
+
+M4.3 adds five compute entry points and a DAG time remap:
+
+| Effect | Native id | Passes |
+|---|---|---:|
+| Drop Shadow | `fx.drop_shadow` | 4 |
+| Bevel Alpha | `fx.bevel_alpha` | 1 |
+| LED | `fx.stylize_led` | 1 |
+| JPEG Damage | `fx.stylize_jpeg` | 1 |
+| Texture Folded | `fx.stylize_folded` | 1 |
+
+Drop Shadow follows the same threshold/offset -> separable blur -> under-composite
+pattern as Deep Glow: pass 0 offsets the alpha silhouette, passes 1/2 blur it,
+and pass 3 places it under the source. The stylize effects are single-pass
+clean-room approximations: Bevel Alpha derives a normal from the alpha gradient,
+LED quantizes cells and masks them, JPEG Damage block-quantizes and can drop
+blocks, and Texture Folded perturbs a procedural normal with value-noise FBM.
+Neutral parameters for each effect return the source image.
+
+`dag.time_jitter` is zero-cost DAG work: `layer_source_time` evaluates its
+`offset_frames` at the current time and shifts the source tick; it emits no
+pixel or plugin node. The seed parameter is currently reserved.
+
 ## Metadata
 
 Descriptors live beside the shader:
@@ -53,6 +77,12 @@ shaders/fx/edge_rays.meta.json
 shaders/fx/unsharp_mask.meta.json
 shaders/fx/turbulent_displace.meta.json
 shaders/fx/ripple_dissolve.meta.json
+shaders/fx/drop_shadow.meta.json
+shaders/fx/bevel_alpha.meta.json
+shaders/fx/stylize_led.meta.json
+shaders/fx/stylize_jpeg.meta.json
+shaders/fx/stylize_folded.meta.json
+shaders/fx/time_jitter.meta.json
 ```
 
 They use the same schema as M4.1. Parameter order is the runtime contract.
@@ -65,8 +95,8 @@ They use the same schema as M4.1. Parameter order is the runtime contract.
 - Deep Glow uses a nine-tap separable blur, not a dual-Kawase mip chain.
   BlurMoCurves uses a uniform tap distribution rather than analytic curve
   distance. Edge Rays uses a Sobel edge and radial accumulation. Turbulent
-  Displace uses value-noise FBM rather than simplex/curl noise. These are
-  documented implementation choices for M4.2.
+  Displace uses value-noise FBM rather than simplex/curl noise. Bevel/LED/JPEG/
+  Folded are similarly approximate. These are documented choices for M4.2/M4.3.
 - Ripple Dissolve currently fades alpha by the dissolve parameter after UV
   displacement; second-input transitions are future work.
 - Compute effects support Half precision only until a storage-texture precision
@@ -74,7 +104,7 @@ They use the same schema as M4.1. Parameter order is the runtime contract.
 
 ## Verification
 
-- Neutral-parameter cases for all six effects prove dispatch and parameter
-  packing by round-tripping a solid color.
+- Neutral-parameter cases for all eleven compute effects prove dispatch and
+  parameter packing by round-tripping a solid color.
 - A Deep Glow case proves the four-pass threshold/blur/combine path.
 - `lunar_cli --run-golden-tests` includes a `compute-identity` golden scene.

@@ -610,7 +610,7 @@ TEST_CASE("Compute effects execute and neutral parameters pass through", "[gpu][
         std::vector<PropValue> parameters;
     };
 
-    const std::array<EffectCase, 6> cases{{
+    const std::array<EffectCase, 11> cases{{
         {
             "fx.deep_glow",
             {
@@ -669,6 +669,54 @@ TEST_CASE("Compute effects execute and neutral parameters pass through", "[gpu][
                 make_number(0.0),
                 make_number(0.5),
                 make_number(0.5),
+                make_number(0.0),
+            },
+        },
+        {
+            "fx.drop_shadow",
+            {
+                make_number(0.0),
+                make_number(135.0),
+                make_number(0.0),
+                make_vec3(glm::dvec3(0.0)),
+                make_number(0.0),
+            },
+        },
+        {
+            "fx.bevel_alpha",
+            {
+                make_number(5.0),
+                make_number(0.0),
+                make_number(135.0),
+                make_vec3(glm::dvec3(1.0)),
+            },
+        },
+        {
+            "fx.stylize_led",
+            {
+                make_number(8.0),
+                make_number(0.0),
+                make_number(0.0),
+                make_vec3(glm::dvec3(1.0)),
+                make_number(0.0),
+            },
+        },
+        {
+            "fx.stylize_jpeg",
+            {
+                make_number(0.0),
+                make_number(8.0),
+                make_number(2.0),
+                make_number(0.0),
+            },
+        },
+        {
+            "fx.stylize_folded",
+            {
+                make_number(50.0),
+                make_number(0.0),
+                make_number(135.0),
+                make_vec3(glm::dvec3(1.0)),
                 make_number(0.0),
             },
         },

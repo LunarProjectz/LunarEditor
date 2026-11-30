@@ -421,16 +421,49 @@ private:
             static_cast<long double>(std::numeric_limits<TimeTicks>::max());
         const long double minimum =
             static_cast<long double>(std::numeric_limits<TimeTicks>::min());
+        TimeTicks result = 0;
         if (!std::isfinite(raw)) {
-            return 0;
+            result = 0;
+        } else if (raw >= maximum) {
+            result = std::numeric_limits<TimeTicks>::max();
+        } else if (raw <= minimum) {
+            result = std::numeric_limits<TimeTicks>::min();
+        } else {
+            result = static_cast<TimeTicks>(std::llround(raw));
         }
-        if (raw >= maximum) {
-            return std::numeric_limits<TimeTicks>::max();
+
+        if (comp_.frame_rate.is_valid()) {
+            for (const auto& effect : layer.effects) {
+                if (!effect.enabled
+                    || (effect.match_name != "dag.time_jitter"
+                        && effect.match_name != "S_JitterFrames")
+                    || effect.parameters.empty()) {
+                    continue;
+                }
+                const std::optional<PropValue> value = try_evaluate_property(
+                    effect.parameters[0],
+                    time_,
+                    context_.expressions);
+                if (!value.has_value()) {
+                    continue;
+                }
+                const auto* frames = std::get_if<double>(&*value);
+                if (frames == nullptr || !std::isfinite(*frames)) {
+                    continue;
+                }
+                const TimeTicks offset = ticks_from_frame(
+                    static_cast<std::int64_t>(std::llround(*frames)),
+                    comp_.frame_rate);
+                if (offset > 0 && result > std::numeric_limits<TimeTicks>::max() - offset) {
+                    result = std::numeric_limits<TimeTicks>::max();
+                } else if (offset < 0 && result < std::numeric_limits<TimeTicks>::min() - offset) {
+                    result = std::numeric_limits<TimeTicks>::min();
+                } else {
+                    result += offset;
+                }
+            }
         }
-        if (raw <= minimum) {
-            return std::numeric_limits<TimeTicks>::min();
-        }
-        return static_cast<TimeTicks>(std::llround(raw));
+        return result;
     }
 
     [[nodiscard]] NodeIndex add_node(RenderNode node) {
@@ -890,21 +923,8 @@ private:
                     break;
                 }
                 case EffectRoute::TimeJitter: {
-                    flush();
-                    RenderNode node;
-                    node.kind = RenderNodeKind::PluginIPC;
-                    node.status = RenderNodeStatus::Deferred;
-                    node.layer_id = layer.id;
-                    node.effect_id = effect.id;
-                    node.effect_match_name = effect.match_name;
-                    node.debug_name = name;
-                    node.inputs = {current};
-                    node.parameters = evaluate_parameters(effect);
-                    current = add_node(std::move(node));
-                    add_issue(
-                        CompileIssue::Severity::Warning,
-                        "time jitter is preserved as a deferred plugin node; M3.2 does not remap time",
-                        layer.id);
+                    // Applied to the source time in layer_source_time; no
+                    // pixel node is needed.
                     break;
                 }
                 case EffectRoute::Plugin: {

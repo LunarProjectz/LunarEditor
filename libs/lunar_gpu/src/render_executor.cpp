@@ -170,7 +170,12 @@ enum class ComputeEffect : std::size_t {
     UnsharpMask = 3,
     TurbulentDisplace = 4,
     RippleDissolve = 5,
-    Count = 6,
+    DropShadow = 6,
+    BevelAlpha = 7,
+    StylizeLed = 8,
+    StylizeJpeg = 9,
+    StylizeFolded = 10,
+    Count = 11,
 };
 
 [[nodiscard]] std::optional<ComputeEffect> classify_compute(std::string_view name) noexcept {
@@ -192,6 +197,21 @@ enum class ComputeEffect : std::size_t {
     if (name == "fx.ripple_dissolve" || name == "BCC Ripple Dissolve") {
         return ComputeEffect::RippleDissolve;
     }
+    if (name == "fx.drop_shadow" || name == "ADBE Drop Shadow" || name == "S_DropShadow") {
+        return ComputeEffect::DropShadow;
+    }
+    if (name == "fx.bevel_alpha" || name == "ADBE Bevel Alpha") {
+        return ComputeEffect::BevelAlpha;
+    }
+    if (name == "fx.stylize_led" || name == "BCC4LED") {
+        return ComputeEffect::StylizeLed;
+    }
+    if (name == "fx.stylize_jpeg" || name == "S_JpegDamage") {
+        return ComputeEffect::StylizeJpeg;
+    }
+    if (name == "fx.stylize_folded" || name == "S_TextureFolded") {
+        return ComputeEffect::StylizeFolded;
+    }
     return std::nullopt;
 }
 
@@ -209,6 +229,16 @@ enum class ComputeEffect : std::size_t {
         return "turbulent_displace_main";
     case ComputeEffect::RippleDissolve:
         return "ripple_dissolve_main";
+    case ComputeEffect::DropShadow:
+        return "drop_shadow_main";
+    case ComputeEffect::BevelAlpha:
+        return "bevel_alpha_main";
+    case ComputeEffect::StylizeLed:
+        return "stylize_led_main";
+    case ComputeEffect::StylizeJpeg:
+        return "stylize_jpeg_main";
+    case ComputeEffect::StylizeFolded:
+        return "stylize_folded_main";
     case ComputeEffect::Count:
         break;
     }
@@ -218,6 +248,8 @@ enum class ComputeEffect : std::size_t {
 [[nodiscard]] std::uint32_t compute_pass_count(ComputeEffect effect) noexcept {
     switch (effect) {
     case ComputeEffect::DeepGlow:
+        return 4;
+    case ComputeEffect::DropShadow:
         return 4;
     case ComputeEffect::UnsharpMask:
         return 3;
@@ -1142,6 +1174,65 @@ struct RenderExecutor::Impl {
                 0.0F,
             };
             break;
+        case ComputeEffect::DropShadow:
+            uniforms.values[0] = {
+                scalar_at(0, 5.0F),
+                scalar_at(1, 135.0F),
+                scalar_at(2, 10.0F),
+                0.0F,
+            };
+            {
+                const glm::vec3 color = color_at(3, glm::vec3(0.0F));
+                uniforms.values[1] = {color.r, color.g, color.b, 0.0F};
+            }
+            uniforms.values[2] = {scalar_at(4, 50.0F), 0.0F, 0.0F, 0.0F};
+            break;
+        case ComputeEffect::BevelAlpha:
+            uniforms.values[0] = {
+                scalar_at(0, 5.0F),
+                scalar_at(1, 50.0F),
+                scalar_at(2, 135.0F),
+                0.0F,
+            };
+            {
+                const glm::vec3 color = color_at(3, glm::vec3(1.0F));
+                uniforms.values[1] = {color.r, color.g, color.b, 0.0F};
+            }
+            break;
+        case ComputeEffect::StylizeLed:
+            uniforms.values[0] = {
+                scalar_at(0, 8.0F),
+                scalar_at(1, 50.0F),
+                scalar_at(2, 10.0F),
+                0.0F,
+            };
+            {
+                const glm::vec3 tint = color_at(3, glm::vec3(1.0F));
+                uniforms.values[1] = {tint.r, tint.g, tint.b, 0.0F};
+            }
+            uniforms.values[2] = {scalar_at(4, 0.0F), 0.0F, 0.0F, 0.0F};
+            break;
+        case ComputeEffect::StylizeJpeg:
+            uniforms.values[0] = {
+                scalar_at(0, 0.0F),
+                scalar_at(1, 8.0F),
+                scalar_at(2, 2.0F),
+                scalar_at(3, 0.0F),
+            };
+            break;
+        case ComputeEffect::StylizeFolded:
+            uniforms.values[0] = {
+                scalar_at(0, 50.0F),
+                scalar_at(1, 50.0F),
+                scalar_at(2, 135.0F),
+                0.0F,
+            };
+            {
+                const glm::vec3 color = color_at(3, glm::vec3(1.0F));
+                uniforms.values[1] = {color.r, color.g, color.b, 0.0F};
+            }
+            uniforms.values[2] = {scalar_at(4, 0.0F), 0.0F, 0.0F, 0.0F};
+            break;
         case ComputeEffect::Count:
             break;
         }
@@ -1233,6 +1324,14 @@ struct RenderExecutor::Impl {
                 : scratch[pass];
 
             if (*effect == ComputeEffect::DeepGlow) {
+                if (pass == 1) {
+                    input = scratch[0];
+                } else if (pass == 2) {
+                    input = scratch[1];
+                } else if (pass == 3) {
+                    secondary = scratch[2];
+                }
+            } else if (*effect == ComputeEffect::DropShadow) {
                 if (pass == 1) {
                     input = scratch[0];
                 } else if (pass == 2) {

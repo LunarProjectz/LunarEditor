@@ -37,6 +37,11 @@ const std::vector<Descriptor> kComputeDescriptors{{
     {"unsharp_mask.meta.json", "fx.unsharp_mask"},
     {"turbulent_displace.meta.json", "fx.uv_displace"},
     {"ripple_dissolve.meta.json", "fx.ripple_dissolve"},
+    {"drop_shadow.meta.json", "fx.drop_shadow"},
+    {"bevel_alpha.meta.json", "fx.bevel_alpha"},
+    {"stylize_led.meta.json", "fx.stylize_led"},
+    {"stylize_jpeg.meta.json", "fx.stylize_jpeg"},
+    {"stylize_folded.meta.json", "fx.stylize_folded"},
 }};
 
 [[nodiscard]] Json load_json(const std::filesystem::path& path) {
@@ -79,6 +84,21 @@ TEST_CASE("Compute effect descriptors are complete and stable", "[fx][metadata]"
     REQUIRE(load_json(shader_root / "unsharp_mask.meta.json").at("parameters").size() == 3);
     REQUIRE(load_json(shader_root / "turbulent_displace.meta.json").at("parameters").size() == 5);
     REQUIRE(load_json(shader_root / "ripple_dissolve.meta.json").at("parameters").size() == 6);
+    REQUIRE(load_json(shader_root / "drop_shadow.meta.json").at("parameters").size() == 5);
+    REQUIRE(load_json(shader_root / "bevel_alpha.meta.json").at("parameters").size() == 4);
+    REQUIRE(load_json(shader_root / "stylize_led.meta.json").at("parameters").size() == 5);
+    REQUIRE(load_json(shader_root / "stylize_jpeg.meta.json").at("parameters").size() == 4);
+    REQUIRE(load_json(shader_root / "stylize_folded.meta.json").at("parameters").size() == 5);
+}
+
+TEST_CASE("Time Jitter descriptor is a DAG remap", "[fx][metadata]") {
+    const std::filesystem::path shader_root =
+        std::filesystem::path(LUNAR_PROJECT_SOURCE_DIR) / "shaders/fx";
+    const Json json = load_json(shader_root / "time_jitter.meta.json");
+    REQUIRE(json.at("schema_version").get<int>() == 1);
+    REQUIRE(json.at("id").get<std::string>() == "dag.time_jitter");
+    REQUIRE(json.at("shader").get<std::string>() == "dag.time_jitter");
+    REQUIRE(json.at("parameters").size() == 2);
 }
 
 TEST_CASE("Fused effect descriptors are complete and stable", "[fx][metadata]") {

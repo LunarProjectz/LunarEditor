@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "fx.drop_shadow",
+  "display_name": "Drop Shadow",
+  "shader": "shaders/fx/compute_effects.wgsl",
+  "parameters": [
+    {"name": "distance", "label": "Distance", "type": "float", "default": 5.0, "min": 0.0, "max": 500.0, "step": 0.1},
+    {"name": "angle", "label": "Angle", "type": "float", "default": 135.0, "min": -180.0, "max": 180.0, "step": 0.1},
+    {"name": "softness", "label": "Softness", "type": "float", "default": 10.0, "min": 0.0, "max": 200.0, "step": 0.1},
+    {"name": "color", "label": "Shadow Color", "type": "color", "default": [0.0, 0.0, 0.0]},
+    {"name": "opacity", "label": "Opacity", "type": "float", "default": 50.0, "min": 0.0, "max": 100.0, "step": 0.1}
+  ]
+}

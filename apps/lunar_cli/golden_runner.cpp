@@ -288,6 +288,35 @@ struct GoldenScene {
     return scene;
 }
 
+[[nodiscard]] GoldenScene neutral_effect_scene(
+    std::string name,
+    std::string match_name,
+    std::vector<PropValue> parameters) {
+    GoldenScene scene;
+    scene.name = std::move(name);
+    CompState comp = make_comp(4, 4, glm::dvec4(0.0, 0.0, 0.0, 1.0));
+    Asset asset = make_solid(4, 4, glm::dvec4(0.25, 0.25, 0.25, 1.0));
+    scene.project.assets.push_back(asset);
+    LayerState layer = make_layer(asset.id, "effect");
+
+    EffectInstance effect;
+    effect.match_name = std::move(match_name);
+    effect.name = effect.match_name;
+    for (PropValue& parameter : parameters) {
+        effect.parameters.push_back(
+            make_animated_property("param", std::move(parameter)));
+    }
+    layer.effects.push_back(std::move(effect));
+    comp.layers = {layer};
+    scene.project.comps.push_back(comp);
+    scene.config.width = 4;
+    scene.config.height = 4;
+    scene.config.precision = Precision::Half;
+    scene.config.include_display_transform = false;
+    scene.fixture = "compute_identity_4.rgba";
+    return scene;
+}
+
 [[nodiscard]] std::vector<GoldenScene> golden_scenes() {
     return {
         solid_scene(),
@@ -296,6 +325,54 @@ struct GoldenScene {
         matte_scene(),
         fused_invert_scene(),
         compute_identity_scene(),
+        neutral_effect_scene(
+            "drop-shadow-neutral",
+            "fx.drop_shadow",
+            {
+                make_number(0.0),
+                make_number(135.0),
+                make_number(0.0),
+                make_vec3(glm::dvec3(0.0)),
+                make_number(0.0),
+            }),
+        neutral_effect_scene(
+            "bevel-neutral",
+            "fx.bevel_alpha",
+            {
+                make_number(5.0),
+                make_number(0.0),
+                make_number(135.0),
+                make_vec3(glm::dvec3(1.0)),
+            }),
+        neutral_effect_scene(
+            "led-neutral",
+            "fx.stylize_led",
+            {
+                make_number(8.0),
+                make_number(0.0),
+                make_number(0.0),
+                make_vec3(glm::dvec3(1.0)),
+                make_number(0.0),
+            }),
+        neutral_effect_scene(
+            "jpeg-neutral",
+            "fx.stylize_jpeg",
+            {
+                make_number(0.0),
+                make_number(8.0),
+                make_number(2.0),
+                make_number(0.0),
+            }),
+        neutral_effect_scene(
+            "folded-neutral",
+            "fx.stylize_folded",
+            {
+                make_number(50.0),
+                make_number(0.0),
+                make_number(135.0),
+                make_vec3(glm::dvec3(1.0)),
+                make_number(0.0),
+            }),
     };
 }
 

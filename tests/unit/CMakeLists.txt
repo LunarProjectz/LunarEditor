@@ -134,7 +134,7 @@ add_test(NAME lunar_cli.run_golden_tests
         "-DLUNAR_CLI_EXECUTABLE=$<TARGET_FILE:lunar_cli>"
         "-DLUNAR_CLI_ARGUMENTS=--run-golden-tests"
         -DLUNAR_CLI_EXPECTED_EXIT=0
-        "-DLUNAR_CLI_EXPECTED_STDOUT=golden tests passed: 6 scenes"
+        "-DLUNAR_CLI_EXPECTED_STDOUT=golden tests passed: 11 scenes"
         -DLUNAR_CLI_EXPECTED_STDERR_EMPTY=TRUE
         -P "${CMAKE_CURRENT_LIST_DIR}/cli_process_check.cmake")
 set_tests_properties(lunar_cli.run_golden_tests PROPERTIES LABELS "cli;gpu;golden")
