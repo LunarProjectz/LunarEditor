@@ -8,7 +8,7 @@
 
 ## Milestone 1: Core Data Model (`libs/lunar_core`)
 - [x] **M1.1** Implement `TimeTicks`, `RationalFps`, `EntityId`, `PropValue`, `Keyframe`, `AnimatedProperty`, `LayerState`, `CompState`, `ProjectState`. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 101/101 tests (72 core + 10 portable-time + 19 existing); standalone ASan/UBSan core run passes 71/71; Windows presets remain unrun on this host.
-- [ ] **M1.2** Implement exact Cubic Bezier Value Graph & AE Speed Graph evaluator + unit tests covering ease-in/out, overshoot, hold, and spatial paths.
+- [x] **M1.2** Implement exact Cubic Bezier Value Graph & AE Speed Graph evaluator + unit tests covering ease-in/out, overshoot, hold, and spatial paths. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 170/170 tests (69 new evaluator cases + 101 prior); AE Speed Graph/roving ground truth remains unverified because REA/Hopper was blocked by macOS automation authorization, documented in `docs/RESEARCH_NOTES.md`.
 - [ ] **M1.3** Implement `CommandStack` (undo/redo + drag coalescing), lock-free `SceneSnapshot` publishing, and `.lunarproj` JSON roundtrip serialization + unit tests.
 
 ## Milestone 2: Binary `.aep` Importer (`libs/lunar_io_aep`)

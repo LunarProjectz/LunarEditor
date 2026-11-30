@@ -11,12 +11,16 @@ catch_discover_tests(lunar_unit_tests
     PROPERTIES LABELS "unit")
 
 add_executable(lunar_core_tests
+    core_bezier_test.cpp
     core_time_test.cpp
     core_entity_id_test.cpp
     core_values_test.cpp
     core_keyframe_test.cpp
     core_scene_test.cpp
-    core_project_test.cpp)
+    core_project_test.cpp
+    core_evaluator_test.cpp
+    core_expression_test.cpp
+    core_roving_test.cpp)
 target_link_libraries(lunar_core_tests PRIVATE lunar_core Catch2::Catch2WithMain)
 catch_discover_tests(lunar_core_tests
     TEST_PREFIX "unit/core/"

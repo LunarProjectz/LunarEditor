@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1.
-- Current task: M1.2 is next.
-- Build / CTest: macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 101/101 CTest entries (72 core + 10 portable-time + 19 CLI).
+- Completed tasks: M0.1, M0.2, M1.1, M1.2.
+- Current task: M1.3 is next.
+- Build / CTest: macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 170/170 CTest entries.
 - Golden Frame PSNR: not applicable; no GPU/shader changes.
-- REA findings: none; M1.1 used original schema/math from the spec.
-- Next step: implement M1.2 exact Cubic Bezier Value/Speed Graph evaluation and spatial paths.
+- REA findings: no AE rule recovered; Hopper launch was denied by macOS Apple Events authorization. Clean-room Speed Graph/spatial/roving policies are recorded in `docs/RESEARCH_NOTES.md`.
+- Next step: implement M1.3 CommandStack, lock-free SceneSnapshot publishing, and `.lunarproj` JSON roundtrip.
 
 ## Session entries
 
@@ -70,3 +70,22 @@ Session in progress on branch `overnight/lunar-build`.
 - Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 101/101.
 - Implementation subagent also reported standalone ASan/UBSan 71/71 and byte-identical native/portable conversion probes.
 - MSVC x64 remains unexecuted on this macOS host; Windows CI is the first verification of the intrinsic branch.
+
+### 2026-11-29 22:17 CST — M1.2 started / REA blocker
+
+- Checked `docs/RESEARCH_NOTES.md` before REA; no prior verified evidence existed.
+- Selected one narrow target: `AfterFXLib.framework/Versions/A/AfterFXLib` (arm64 Mach-O, SHA-256 `2a8d1d9d…`).
+- REA/Hopper could not launch because macOS denied Apple Events automation authorization. No retry was attempted and no decompilation occurred.
+- Logged the exact blocker and limitations in `docs/RESEARCH_NOTES.md`, then closed the binary session.
+- Proceeding with original clean-room Bezier/Speed Graph math from the spec; AE-exact equivalence remains explicitly unverified.
+- Locked M1.2 policy: Newton/bisection solver at 1e-7; influence/speed-to-handle conversion; spatial handles are offsets; either-side Hold holds the left value; roving uses arc-length-proportional timing. These AE-unverified choices are documented and testable.
+
+### 2026-11-29 22:40 CST — M1.2 complete
+
+- Added cubic Bezier timing/solver APIs, expression context bridge, property evaluator, spatial paths, and deterministic roving-time resolution.
+- Implemented Newton-Raphson with bracket/bisection fallback at 1e-7, influence/speed handle conversion, hold/step semantics, overshoot, vector interpolation, and defensive invalid-input handling.
+- Added 69 evaluator/expression/roving Catch2 cases; total suite is now 170.
+- RED/GREEN evidence: invalid duration/scale handle conversion test failed before the safety fix; nonfinite propagation and one-ULP handle assertions were reconciled without weakening coverage.
+- Implementation subagent wrote the full source/test set but hit the provider free-usage limit before reporting; the independent audit agent hit the same limit. Parent completed direct source review and verification.
+- Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 170/170.
+- AE-exact Speed Graph/spatial/roving behavior remains unverified due the documented REA authorization blocker.

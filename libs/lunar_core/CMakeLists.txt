@@ -1,7 +1,9 @@
 find_package(glm CONFIG REQUIRED)
 
 add_library(lunar_core STATIC
+    src/bezier.cpp
     src/entity_id.cpp
+    src/evaluator.cpp
     src/time.cpp
     src/validate.cpp)
 
