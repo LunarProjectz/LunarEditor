@@ -435,6 +435,41 @@ TEST_CASE("Contiguous 3D layers batch into one deferred scene node", "[gpu][dag]
     REQUIRE(graph.nodes[groups[0]].layer_indices[1] == 1);
 }
 
+TEST_CASE("A pure 3D run is preserved in the render graph", "[gpu][dag]") {
+    CompState comp = make_comp();
+    comp.layers = {make_layer("camera", LayerKind::Camera3D),
+                   make_layer("mesh", LayerKind::Mesh3D),
+                   make_layer("light", LayerKind::Light3D)};
+    const RenderGraph graph = compile_render_graph(comp, 0);
+    const auto groups = nodes_of(graph, RenderNodeKind::Scene3DPBR);
+    REQUIRE(groups.size() == 1);
+    REQUIRE(graph.nodes[groups.front()].status == RenderNodeStatus::Deferred);
+    REQUIRE(graph.nodes[groups.front()].layer_indices == std::vector<std::uint32_t>{0, 1, 2});
+    const auto composites = nodes_of(graph, RenderNodeKind::CompositeBlend);
+    REQUIRE(composites.size() == 1);
+    REQUIRE(graph.nodes[composites.front()].inputs[1] == groups.front());
+}
+
+TEST_CASE("Masked adjustments retain the backdrop and signed mask expansion", "[gpu][dag]") {
+    CompState comp = make_comp();
+    LayerState adjustment = make_layer("masked invert", LayerKind::Adjustment);
+    add_effect(adjustment, "fx.fused.invert");
+    MaskPath mask;
+    mask.vertices = {make_vertex(0, 0), make_vertex(24, 0), make_vertex(24, 24), make_vertex(0, 24)};
+    mask.expansion.base_value = make_number(-2.0);
+    adjustment.masks.push_back(mask);
+    comp.layers = {adjustment};
+    const RenderGraph graph = compile_render_graph(comp, 0);
+    const auto composite = composite_for(graph, adjustment.id);
+    REQUIRE(composite.has_value());
+    const auto& inputs = graph.nodes[*composite].inputs;
+    REQUIRE(graph.nodes[inputs[0]].kind == RenderNodeKind::SolidColor);
+    const auto& mask_node = graph.nodes[inputs[1]];
+    REQUIRE(mask_node.kind == RenderNodeKind::MaskRaster);
+    REQUIRE(mask_node.masks.front().expansion == -2.0);
+    REQUIRE(graph.nodes[mask_node.inputs.front()].kind == RenderNodeKind::PixelOp);
+}
+
 TEST_CASE("Parent cycles terminate with an error", "[gpu][dag]") {
     CompState comp = make_comp();
     LayerState first = make_layer("first", LayerKind::Solid);
@@ -565,6 +600,12 @@ TEST_CASE("Time jitter offsets the footage source time", "[gpu][dag]") {
     REQUIRE(source.has_value());
     REQUIRE(graph.nodes[*source].source_time == ticks_from_frame(2, comp.frame_rate));
     REQUIRE(nodes_of(graph, RenderNodeKind::PluginIPC).empty());
+
+    comp.layers.front().effects_enabled = false;
+    const RenderGraph bypassed = compile_render_graph(comp, 0);
+    const auto bypassed_source = find_node(bypassed, RenderNodeKind::MediaDecode, footage.id);
+    REQUIRE(bypassed_source.has_value());
+    REQUIRE(bypassed.nodes[*bypassed_source].source_time == 0);
 }
 
 TEST_CASE("Display transform can be disabled for intermediate comps", "[gpu][dag]") {

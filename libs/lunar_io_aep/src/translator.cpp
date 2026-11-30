@@ -41,6 +41,13 @@ ImportReport translate_effects(
         throw std::invalid_argument("effect translation: target layer not found");
     }
 
+    return translate_effects(*layer, effects, options);
+}
+
+ImportReport translate_effects(
+    LayerState& layer,
+    std::span<const EffectInstance> effects,
+    EffectTranslationOptions options) {
     ImportReport report;
     report.entries.reserve(effects.size());
     for (const auto& source : effects) {
@@ -65,12 +72,12 @@ ImportReport translate_effects(
                 report_entry.status = ImportStatus::RoutedScene3D;
                 break;
             }
-            layer->effects.push_back(std::move(translated));
+            layer.effects.push_back(std::move(translated));
         } else {
             report_entry.status = ImportStatus::Unsupported;
             if (options.preserve_unsupported) {
                 report_entry.message = "no V1 mapping; preserved for plugin worker";
-                layer->effects.push_back(std::move(translated));
+                layer.effects.push_back(std::move(translated));
             } else {
                 report_entry.message = "no V1 mapping; skipped";
             }

@@ -1,6 +1,7 @@
 #include "lunar/gpu/texture_pool.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <iterator>
 #include <list>
@@ -77,7 +78,11 @@ struct CachedTexture {
         if (width > UINT64_MAX / height || width * height > UINT64_MAX / block_bytes) {
             return 0;
         }
-        total += width * height * block_bytes;
+        const std::uint64_t level_bytes = width * height * block_bytes;
+        if (level_bytes > UINT64_MAX - total) {
+            return 0;
+        }
+        total += level_bytes;
     }
     return total;
 }
@@ -86,6 +91,8 @@ struct CachedTexture {
     return desc.width > 0
         && desc.height > 0
         && desc.mip_level_count > 0
+        && desc.mip_level_count <= static_cast<std::uint32_t>(
+            std::bit_width(std::max(desc.width, desc.height)))
         && desc.sample_count == 1
         && (desc.format == WGPUTextureFormat_RGBA16Float
             || desc.format == WGPUTextureFormat_RGBA32Float);
@@ -98,7 +105,7 @@ struct PoolState {
     std::uint64_t max_bytes{0};
     mutable std::mutex mutex;
     std::list<CachedTexture> lru; // front = most recently released
-    std::unordered_map<TextureKey, std::list<CachedTexture>::iterator, TextureKeyHash> index;
+    std::unordered_multimap<TextureKey, std::list<CachedTexture>::iterator, TextureKeyHash> index;
     TexturePoolStats stats;
     std::uint64_t total_bytes{0};
     std::uint64_t cached_bytes{0};
@@ -120,7 +127,12 @@ struct PoolState {
         total_bytes -= entry->bytes;
         cached_bytes -= entry->bytes;
         ++stats.evicted;
-        index.erase(entry->key);
+        --stats.cached;
+        const auto [first, last] = index.equal_range(entry->key);
+        const auto found = std::find_if(first, last, [entry](const auto& indexed) {
+            return indexed.second == entry;
+        });
+        index.erase(found);
         lru.erase(entry);
     }
 
@@ -152,12 +164,20 @@ struct PoolState {
 
         if (bytes <= max_bytes && total_bytes <= max_bytes) {
             const TextureKey key = key_of(desc);
-            if (!index.contains(key)) {
+            try {
                 lru.push_front(CachedTexture{texture, key, bytes});
-                index.emplace(key, lru.begin());
+                try {
+                    index.emplace(key, lru.begin());
+                } catch (...) {
+                    lru.pop_front();
+                    throw;
+                }
                 cached_bytes += bytes;
                 ++stats.cached;
                 return;
+            } catch (...) {
+                // Returning a lease may run in a destructor. Free it if the
+                // cache cannot allocate bookkeeping for this texture.
             }
         }
 
@@ -320,7 +340,6 @@ TexturePoolStats TexturePool::stats() const {
     TexturePoolStats result = state_->stats;
     result.total_bytes = state_->total_bytes;
     result.cached_bytes = state_->cached_bytes;
-    result.cached = state_->lru.size();
     return result;
 }
 

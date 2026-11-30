@@ -75,6 +75,13 @@ EntityIds are excluded except for `MediaDecode`, where the source id stands in
 for a content hash until the M5 decoder provides one. Debug names and layer
 names never affect keys.
 
+The executor retains completed node outputs in a content-keyed LRU. A hit
+prunes that node's dependencies from the next submission. Cached leases count
+toward the texture pool budget, and the executor reserves at most one quarter
+of that budget for retained outputs. It evicts older outputs under allocation
+pressure. A successful WGSL reload invalidates both the output cache and all
+graphics and compute pipelines.
+
 ## Culling
 
 - Layers outside `[in_point, out_point)` and disabled layers are pruned.
@@ -86,6 +93,9 @@ names never affect keys.
   The check is conservative and requires a resolvable comp-sized opaque solid
   asset.
 - Matte sources are built on demand even when disabled or below an occluder.
+- Mask expansion is signed. A masked adjustment composites over the existing
+  backdrop at full opacity, preserving pixels outside the mask.
+- The layer FX switch bypasses source-time jitter along with pixel effects.
 
 ## Pixel-op fusion
 
@@ -103,7 +113,7 @@ chain. At most eight stages are fused per node; longer chains split and update
   deferred nodes rather than fabricated content.
 - 3D layers are grouped structurally but no depth buffer, PBR shading, or
   modifier evaluation is performed.
-- Temporal ML, plugin IPC, time jitter, motion blur, frame blend, and
+- Temporal ML, plugin IPC, motion blur, frame blend, and
   auto-orient/collapse-transformations are recorded as deferrals or warnings.
 - No GPU readback or golden-frame comparison happens here; M3.4 owns the PSNR
   harness.

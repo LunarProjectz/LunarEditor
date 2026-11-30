@@ -48,3 +48,14 @@
 - [ ] **M8.2** Build `apps/lunar_plugin_worker` IPC server + shared GPU memory (`IOSurface`/`DXGI`) bridge with crash recovery.
 - [ ] **M8.3** Implement OpenFX 1.4 host adapter inside `lunar_plugin_worker`.
 - [ ] **M8.4** Implement AE `.aex`/`.plugin` SmartFX C ABI translation shim inside `lunar_plugin_worker`.
+
+## M5.1 Checkpoint Audit
+- [x] **C-1** Verify all 11 active compute effects against patterned CPU references. — Verified on Dawn/Metal in macOS arm64 Debug and Release with 299/299 CTest entries and 22/22 CLI goldens at ≥45 dB for RGB and alpha independently. Temporary identity, wrong-axis blur, and alpha-only mutations failed the expected scenes.
+- [x] **C-2** Preserve signed HDR values in premultiplied compositing. — Verified on Dawn/Metal in RGBA16Float and RGBA32Float using partial-alpha Normal and LinearDodge cases. Restoring the original clamp failed the HDR regression.
+- [x] **H-1** Bind Studio docks and shortcuts to an undoable project document. — Verified by shortcut, focus, document, layout, and 1600×1000 pixel-variance tests.
+- [x] **H-2** Invalidate compute and fused render pipelines on shader reload. — Verified by modifying temporary copies of both shaders and comparing rendered pixels.
+- [x] **H-3** Preserve pure 3D runs, masked adjustment backdrops, and signed expansion, and honor the FX bypass for time jitter. — Verified by DAG and Metal pixel tests.
+- [x] **H-4** Reuse same-descriptor targets and cache completed node outputs by content. — Verified by pool accounting and a second frame with zero dispatched graph nodes.
+- [x] **H-5** Decode RIFX LIST framing and preserve active imported layer ownership and timing. — Verified with synthetic nested and malformed binary fixtures, AEPX ownership checks, and frame-zero graph compilation. AE-specific binary semantic payloads remain unverified.
+
+Integrated audit gate: macOS arm64 Debug and Release each passed 311/311 CTest entries and the 22-scene RGB and alpha golden gate.

@@ -77,6 +77,13 @@ Ao  = As + Ab * (1 - As)
 Co  = As * Cs' + Ab * (1 - As) * Cb
 ```
 
+Normal evaluates source-over directly in premultiplied form. For separable
+modes, only the overlap term evaluates the straight-color blend function.
+Multiply, Screen, Overlay, HardLight, Difference, Exclusion, LinearDodge,
+Darken, and Lighten extend their formulas to signed, overrange scene values.
+SoftLight and ColorDodge use unit-range inputs for their overlap formulas.
+Uncovered contributions retain their scene values in every separable mode.
+
 `Add` is a distinct premultiplied plus-lighter emission mode; `LinearDodge` is
 the separable `Cb + Cs` blend. `SilhouetteAlpha` and `StencilAlpha` have
 documented LunarEditor semantics, not verified AE fidelity:

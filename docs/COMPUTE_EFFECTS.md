@@ -104,7 +104,19 @@ They use the same schema as M4.1. Parameter order is the runtime contract.
 
 ## Verification
 
-- Neutral-parameter cases for all eleven compute effects prove dispatch and
-  parameter packing by round-tripping a solid color.
-- A Deep Glow case proves the four-pass threshold/blur/combine path.
-- `lunar_cli --run-golden-tests` includes a `compute-identity` golden scene.
+The CLI runs the original golden scenes and an active 16×16 scene for each of
+the eleven compute effects. The active scenes use asymmetric colored rectangles,
+partial transparency, an HDR patch, and nonzero effect parameters. Generate
+the fixtures with `python3 tests/golden/generate_fixtures.py`. The generator
+rasterizes the input and evaluates the effects on the CPU, including binary16
+storage between passes. The CLI requires 45 dB independently for RGB and alpha.
+Executor tests also check unclipped linear pixel values and keep the original
+neutral and flat-color Deep Glow assertions.
+
+Turbulent Displace, JPEG Damage, and Texture Folded use a wrapping integer hash
+for lattice and block coordinates. This changes their active patterns from the
+original sine hash and removes sensitivity to backend sine/dot rounding.
+
+GPU executor and shader-golden Catch2 tests surface Dawn initialization errors
+by default. Set `LUNAR_ALLOW_GPU_SKIP=1` when running those tests on a host
+without a GPU. The CLI golden gate always requires a working Dawn device.

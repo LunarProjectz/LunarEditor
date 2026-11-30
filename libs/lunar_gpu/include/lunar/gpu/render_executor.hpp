@@ -14,6 +14,11 @@ namespace lunar::gpu {
 class GpuDevice;
 class TexturePool;
 
+struct RenderExecutionStats {
+    std::uint32_t rendered_nodes{0};
+    std::uint32_t cached_nodes{0};
+};
+
 /// CPU-readable result of one graph execution. Pixels are RGBA. When the graph
 /// ends in OCIODisplay they are sRGB-encoded with straight alpha; otherwise
 /// they are linear premultiplied values from the final node.
@@ -49,6 +54,7 @@ public:
     RenderExecutor& operator=(const RenderExecutor&) = delete;
 
     [[nodiscard]] RenderReadback render(const RenderGraph& graph);
+    [[nodiscard]] RenderExecutionStats last_execution_stats() const noexcept;
 
     /// Polls every shader source and rebuilds pipelines if any file changed.
     [[nodiscard]] bool reload_shaders();

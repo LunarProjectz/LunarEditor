@@ -64,7 +64,16 @@ fn sobel(uv: vec2<f32>) -> f32 {
 }
 
 fn hash2(point: vec2<f32>) -> f32 {
-    return fract(sin(dot(point, vec2<f32>(127.1, 311.7))) * 43758.5453);
+    // Hash signed lattice coordinates with wrapping integer arithmetic.
+    // A sine-based hash magnifies backend rounding into different patterns.
+    // Wrap the float before conversion so large offsets remain representable.
+    let x = bitcast<u32>(i32(point.x % 65536.0));
+    let y = bitcast<u32>(i32(point.y % 65536.0));
+    var hash = (x * 0x9e3779b9u) ^ (y * 0x85ebca6bu);
+    hash = (hash ^ (hash >> 16u)) * 0x7feb352du;
+    hash = (hash ^ (hash >> 15u)) * 0x846ca68bu;
+    hash ^= hash >> 16u;
+    return f32(hash >> 8u) / 16777216.0;
 }
 
 fn value_noise(point: vec2<f32>) -> f32 {

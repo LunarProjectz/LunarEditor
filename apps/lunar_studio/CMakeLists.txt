@@ -1,18 +1,33 @@
-add_executable(lunar_studio
-    main.cpp
+add_library(lunar_studio_workspace OBJECT
     workspace/workspace.cpp
+    workspace/session.cpp
     widgets/preview.cpp
     widgets/timeline.cpp
 )
-target_link_libraries(lunar_studio PRIVATE Qt6::Widgets)
+target_link_libraries(lunar_studio_workspace PUBLIC Qt6::Widgets lunar_core)
+set_target_properties(lunar_studio_workspace PROPERTIES AUTOMOC ON)
+
+set(effect_dir "${PROJECT_SOURCE_DIR}/shaders/fx")
+file(GLOB effect_descriptors CONFIGURE_DEPENDS "${effect_dir}/*.meta.json")
+qt_add_resources(lunar_studio_workspace "studio_effect_catalog"
+    PREFIX "/effects" BASE "${effect_dir}" FILES ${effect_descriptors})
+
+add_executable(lunar_studio main.cpp)
+target_link_libraries(lunar_studio PRIVATE lunar_studio_workspace)
 
 if(BUILD_TESTING)
+    find_package(Qt6 6.12 REQUIRED COMPONENTS Test)
+    add_executable(lunar_studio_test studio_test.cpp)
+    target_link_libraries(lunar_studio_test PRIVATE lunar_studio_workspace Qt6::Test)
+    set_target_properties(lunar_studio_test PROPERTIES AUTOMOC ON)
+    add_test(NAME lunar_studio.behavior COMMAND lunar_studio_test)
     add_test(NAME lunar_studio.screenshot
         COMMAND ${CMAKE_COMMAND}
             "-DLUNAR_STUDIO_EXECUTABLE=$<TARGET_FILE:lunar_studio>"
+            "-DLUNAR_STUDIO_TEST=$<TARGET_FILE:lunar_studio_test>"
             "-DLUNAR_STUDIO_SCREENSHOT=${CMAKE_CURRENT_BINARY_DIR}/studio-smoke.png"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/studio_screenshot_check.cmake")
-    set_tests_properties(lunar_studio.screenshot PROPERTIES
+    set_tests_properties(lunar_studio.behavior lunar_studio.screenshot PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1"
         TIMEOUT 30)
 endif()

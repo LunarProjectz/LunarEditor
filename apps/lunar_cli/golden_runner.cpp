@@ -1,5 +1,7 @@
 #include "golden_runner.hpp"
 
+#include "../../tests/golden/active_compute_scenes.hpp"
+
 #include "lunar/core/project.hpp"
 #include "lunar/core/time.hpp"
 #include "lunar/gpu/device.hpp"
@@ -96,7 +98,7 @@ struct GoldenScene {
 
 [[nodiscard]] double psnr(
     const GoldenFrame& actual,
-    const GoldenFrame& expected) {
+    const GoldenFrame& expected, std::size_t first_channel, std::size_t end_channel) {
     if (actual.width != expected.width || actual.height != expected.height
         || actual.rgba8.size() != expected.rgba8.size()) {
         throw std::runtime_error("golden fixture dimensions do not match");
@@ -105,7 +107,7 @@ struct GoldenScene {
     long double squared_error = 0.0L;
     std::size_t samples = 0;
     for (std::size_t index = 0; index < actual.rgba8.size(); index += 4U) {
-        for (std::size_t channel = 0; channel < 3U; ++channel) {
+        for (std::size_t channel = first_channel; channel < end_channel; ++channel) {
             const long double difference =
                 (static_cast<long double>(actual.rgba8[index + channel])
                  - static_cast<long double>(expected.rgba8[index + channel]))
@@ -402,33 +404,36 @@ int run_golden_tests(std::ostream& output, std::ostream& error) {
             return std::filesystem::path(LUNAR_GOLDEN_DIR);
         }();
         std::uint32_t passed = 0;
-        for (const GoldenScene& scene : golden_scenes()) {
-            if (scene.project.comps.empty()) {
-                throw std::runtime_error("golden scene has no comp");
-            }
-            const RenderGraph graph = gpu::compile_render_graph(
-                scene.project.comps[0],
-                0,
-                scene.config,
-                gpu::RenderContext{&scene.project, nullptr});
+        bool failed = false;
+        const auto compare = [&](const std::string& name, const RenderGraph& graph,
+                                 const std::string& fixture) {
             const RenderReadback rendered = executor->render(graph);
-
-            GoldenFrame actual;
-            actual.width = rendered.width;
-            actual.height = rendered.height;
-            actual.rgba8 = rendered.to_rgba8();
-
-            const GoldenFrame expected =
-                load_golden(golden_directory / scene.fixture);
-            const double value = psnr(actual, expected);
-            if (!(value >= 45.0)) {
-                error << "golden scene '" << scene.name << "' failed: PSNR "
-                      << value << " dB < 45.0 dB\n";
-                return 1;
+            const GoldenFrame actual{rendered.width, rendered.height, rendered.to_rgba8()};
+            const GoldenFrame expected = load_golden(golden_directory / fixture);
+            const double rgb = psnr(actual, expected, 0, 3);
+            const double alpha = psnr(actual, expected, 3, 4);
+            if (!(rgb >= 45.0 && alpha >= 45.0)) {
+                error << "golden scene '" << name << "' failed: RGB PSNR " << rgb
+                      << " dB, alpha PSNR " << alpha << " dB (require 45.0 dB each)\n";
+                failed = true;
+                return;
             }
-            output << "golden scene '" << scene.name << "': PSNR "
-                   << value << " dB\n";
+            output << "golden scene '" << name << "': RGB PSNR " << rgb
+                   << " dB, alpha PSNR " << alpha << " dB\n";
             ++passed;
+        };
+        for (const GoldenScene& scene : golden_scenes()) {
+            const RenderGraph graph = gpu::compile_render_graph(
+                scene.project.comps.at(0), 0, scene.config,
+                gpu::RenderContext{&scene.project, nullptr});
+            compare(scene.name, graph, scene.fixture);
+        }
+        for (const golden::ComputeScene& scene : golden::kActiveComputeScenes) {
+            compare(scene.name + "-active", golden::active_compute_graph(scene),
+                    golden::active_compute_fixture(scene));
+        }
+        if (failed) {
+            return 1;
         }
         output << "golden tests passed: " << passed << " scenes\n";
         return 0;

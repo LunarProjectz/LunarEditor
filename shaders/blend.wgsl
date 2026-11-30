@@ -29,10 +29,6 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
     return out;
 }
 
-fn saturate3(value: vec3<f32>) -> vec3<f32> {
-    return clamp(value, vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
 fn soft_light_d(x: f32) -> f32 {
     if (x <= 0.25) {
         return ((16.0 * x - 12.0) * x + 4.0) * x;
@@ -40,14 +36,8 @@ fn soft_light_d(x: f32) -> f32 {
     return sqrt(max(x, 0.0));
 }
 
-fn blend_color(mode: u32, backdrop: vec3<f32>, layer: vec3<f32>) -> vec3<f32> {
-    let cb = saturate3(backdrop);
-    let cs = saturate3(layer);
-
+fn blend_color(mode: u32, cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
     switch (mode) {
-    case 0u: { // Normal
-        return cs;
-    }
     case 2u: { // Multiply
         return cb * cs;
     }
@@ -70,8 +60,8 @@ fn blend_color(mode: u32, backdrop: vec3<f32>, layer: vec3<f32>) -> vec3<f32> {
     case 5u: { // SoftLight
         var result: vec3<f32>;
         for (var channel = 0u; channel < 3u; channel += 1u) {
-            let b = cb[channel];
-            let s = cs[channel];
+            let b = clamp(cb[channel], 0.0, 1.0);
+            let s = clamp(cs[channel], 0.0, 1.0);
             if (s <= 0.5) {
                 result[channel] = b - (1.0 - 2.0 * s) * b * (1.0 - b);
             } else {
@@ -102,8 +92,8 @@ fn blend_color(mode: u32, backdrop: vec3<f32>, layer: vec3<f32>) -> vec3<f32> {
     case 9u: { // ColorDodge
         var result: vec3<f32>;
         for (var channel = 0u; channel < 3u; channel += 1u) {
-            let b = cb[channel];
-            let s = cs[channel];
+            let b = clamp(cb[channel], 0.0, 1.0);
+            let s = clamp(cs[channel], 0.0, 1.0);
             if (b <= 0.0) {
                 result[channel] = 0.0;
             } else if (s >= 1.0) {
@@ -166,14 +156,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     let backdrop_alpha = clamp(backdrop.a, 0.0, 1.0);
     let source_alpha = layer_alpha;
-    let backdrop_color = select(
-        vec3<f32>(0.0),
-        backdrop.rgb / max(backdrop_alpha, 1.0e-6),
-        backdrop_alpha > 1.0e-6);
-    let source_color = select(
-        vec3<f32>(0.0),
-        source.rgb / max(source_alpha, 1.0e-6),
-        source_alpha > 1.0e-6);
+    let output_alpha = source_alpha + backdrop_alpha * (1.0 - source_alpha);
+    let surviving_backdrop = backdrop.rgb * (1.0 - source_alpha);
+    if (uniforms.blend_mode == 0u) { // Normal: premultiplied source-over
+        return vec4<f32>(source.rgb + surviving_backdrop, output_alpha);
+    }
 
     if (uniforms.blend_mode == 1u) { // Add: plus-lighter emission
         return vec4<f32>(backdrop.rgb + source.rgb, min(1.0, backdrop_alpha + source_alpha));
@@ -181,7 +168,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (uniforms.blend_mode == 13u) { // SilhouetteAlpha
         let silhouette = select(0.0, 1.0, source_alpha >= 0.5);
         let output_alpha = silhouette + backdrop_alpha * (1.0 - silhouette);
-        let output_rgb = source_color * silhouette
+        let output_rgb = (source.rgb / max(source_alpha, 0.5)) * silhouette
             + backdrop.rgb * (1.0 - silhouette);
         return vec4<f32>(output_rgb, output_alpha);
     }
@@ -189,10 +176,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(backdrop.rgb * source_alpha, backdrop_alpha * source_alpha);
     }
 
-    let blended = blend_color(uniforms.blend_mode, backdrop_color, source_color);
-    let effective_source = (1.0 - backdrop_alpha) * source_color + backdrop_alpha * blended;
-    let output_alpha = source_alpha + backdrop_alpha * (1.0 - source_alpha);
-    let output_rgb = source_alpha * effective_source
-        + backdrop_alpha * (1.0 - source_alpha) * backdrop_color;
+    // Only the overlap term needs straight color. Keep both uncovered
+    // contributions premultiplied, including at very small alpha.
+    let overlap = source_alpha * backdrop_alpha;
+    var output_rgb = surviving_backdrop + source.rgb * (1.0 - backdrop_alpha);
+    if (overlap > 0.0) {
+        let blended = blend_color(
+            uniforms.blend_mode, backdrop.rgb / backdrop_alpha, source.rgb / source_alpha);
+        output_rgb += overlap * blended;
+    }
     return vec4<f32>(output_rgb, output_alpha);
 }

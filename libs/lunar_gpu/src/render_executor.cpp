@@ -11,9 +11,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <limits>
+#include <list>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -318,14 +321,88 @@ struct RenderExecutor::Impl {
     std::array<WGPUComputePipeline, static_cast<std::size_t>(ComputeEffect::Count)> compute_pipelines{};
     TextureLease dummy_texture{};
     WGPUTextureView dummy_view{nullptr};
+    struct CachedNode {
+        CacheKey key;
+        TextureLease target;
+    };
+    std::list<CachedNode> node_cache;
+    std::unordered_map<CacheKey, std::list<CachedNode>::iterator> cache_index;
+    std::uint64_t cached_bytes{0};
+    RenderExecutionStats last_stats;
 
-    ~Impl() {
+    void evict_cached_node() {
+        auto entry = std::prev(node_cache.end());
+        cached_bytes -= entry->target.bytes();
+        cache_index.erase(entry->key);
+        node_cache.erase(entry);
+    }
+
+    [[nodiscard]] TextureLease take_cached_node(CacheKey key, const TextureDesc& desc) {
+        const auto found = cache_index.find(key);
+        if (found == cache_index.end() || found->second->target.desc() != desc) {
+            return {};
+        }
+        const auto entry = found->second;
+        TextureLease target = std::move(entry->target);
+        cached_bytes -= target.bytes();
+        node_cache.erase(entry);
+        cache_index.erase(found);
+        return target;
+    }
+
+    void cache_node(CacheKey key, TextureLease target) {
+        // Keep working room for scratch textures and simultaneously live nodes.
+        const auto budget = textures->max_bytes() / 4;
+        if (key == 0 || target.bytes() > budget || cache_index.contains(key)) {
+            return;
+        }
+        while (cached_bytes > budget - target.bytes()) {
+            evict_cached_node();
+        }
+        node_cache.push_front({key, std::move(target)});
+        try {
+            cache_index.emplace(key, node_cache.begin());
+        } catch (...) {
+            node_cache.pop_front();
+            throw;
+        }
+        cached_bytes += node_cache.front().target.bytes();
+    }
+
+    [[nodiscard]] TextureLease acquire_target(const TextureDesc& desc) {
+        TextureLease target = textures->acquire(desc);
+        while (!target && !node_cache.empty()) {
+            evict_cached_node();
+            target = textures->acquire(desc);
+        }
+        return target;
+    }
+
+    void release_pipelines() noexcept {
         for (WGPUComputePipeline& pipeline : compute_pipelines) {
             if (pipeline != nullptr) {
                 wgpuComputePipelineRelease(pipeline);
                 pipeline = nullptr;
             }
         }
+        for (WGPURenderPipeline& pipeline : fused_pipelines) {
+            if (pipeline != nullptr) {
+                wgpuRenderPipelineRelease(pipeline);
+                pipeline = nullptr;
+            }
+        }
+        for (auto& entry : pipelines) {
+            for (WGPURenderPipeline& pipeline : entry) {
+                if (pipeline != nullptr) {
+                    wgpuRenderPipelineRelease(pipeline);
+                    pipeline = nullptr;
+                }
+            }
+        }
+    }
+
+    ~Impl() {
+        release_pipelines();
         if (compute_pipeline_layout != nullptr) {
             wgpuPipelineLayoutRelease(compute_pipeline_layout);
             compute_pipeline_layout = nullptr;
@@ -338,12 +415,6 @@ struct RenderExecutor::Impl {
             wgpuBindGroupLayoutRelease(compute_input_layout);
             compute_input_layout = nullptr;
         }
-        for (WGPURenderPipeline& pipeline : fused_pipelines) {
-            if (pipeline != nullptr) {
-                wgpuRenderPipelineRelease(pipeline);
-                pipeline = nullptr;
-            }
-        }
         if (fused_pipeline_layout != nullptr) {
             wgpuPipelineLayoutRelease(fused_pipeline_layout);
             fused_pipeline_layout = nullptr;
@@ -355,14 +426,6 @@ struct RenderExecutor::Impl {
         if (fused_input_layout != nullptr) {
             wgpuBindGroupLayoutRelease(fused_input_layout);
             fused_input_layout = nullptr;
-        }
-        for (auto& entry : pipelines) {
-            for (WGPURenderPipeline& pipeline : entry) {
-                if (pipeline != nullptr) {
-                    wgpuRenderPipelineRelease(pipeline);
-                    pipeline = nullptr;
-                }
-            }
         }
         for (WGPUPipelineLayout& layout : pipeline_layouts) {
             if (layout != nullptr) {
@@ -1246,7 +1309,7 @@ struct RenderExecutor::Impl {
         desc.format = WGPUTextureFormat_RGBA16Float;
         desc.usage |= WGPUTextureUsage_StorageBinding;
         desc.label = "lunar-compute-scratch";
-        TextureLease lease = textures->acquire(desc);
+        TextureLease lease = acquire_target(desc);
         if (!lease) {
             throw std::runtime_error("texture pool could not allocate a compute scratch target");
         }
@@ -1574,15 +1637,35 @@ struct RenderExecutor::Impl {
         const Precision precision = graph.config.precision;
         const WGPUTextureFormat format = texture_format(precision);
 
-        std::vector<std::uint8_t> reachable(graph.nodes.size(), 0);
+        TextureDesc desc;
+        desc.width = width_;
+        desc.height = height_;
+        desc.format = format;
+        desc.usage |= WGPUTextureUsage_StorageBinding;
+        desc.label = "lunar-node";
+
+        enum class NodeWork : std::uint8_t { Unused, Render, Cached };
+        std::vector<NodeWork> work(graph.nodes.size(), NodeWork::Unused);
+        std::vector<TextureLease> targets(graph.nodes.size());
+        RenderExecutionStats stats;
         std::vector<NodeIndex> stack{graph.root};
         while (!stack.empty()) {
             const NodeIndex index = stack.back();
             stack.pop_back();
-            if (index >= graph.nodes.size() || reachable[index] != 0) {
+            if (index >= graph.nodes.size() || work[index] != NodeWork::Unused) {
                 continue;
             }
-            reachable[index] = 1;
+            const RenderNode& node = graph.nodes[index];
+            if (node.status == RenderNodeStatus::Ready && node.cache_key != 0) {
+                targets[index] = take_cached_node(node.cache_key, desc);
+                if (targets[index]) {
+                    work[index] = NodeWork::Cached;
+                    ++stats.cached_nodes;
+                    continue;
+                }
+            }
+            work[index] = NodeWork::Render;
+            ++stats.rendered_nodes;
             for (const NodeIndex input : graph.nodes[index].inputs) {
                 if (input != kInvalidNode) {
                     stack.push_back(input);
@@ -1591,7 +1674,7 @@ struct RenderExecutor::Impl {
         }
 
         for (NodeIndex index = 0; index < graph.nodes.size(); ++index) {
-            if (reachable[index] == 0) {
+            if (work[index] != NodeWork::Render) {
                 continue;
             }
             const RenderNode& node = graph.nodes[index];
@@ -1628,23 +1711,18 @@ struct RenderExecutor::Impl {
         std::vector<WGPUTextureView> node_views(graph.nodes.size(), nullptr);
         std::vector<WGPUTexture> node_textures(graph.nodes.size(), nullptr);
 
-        TextureDesc desc;
-        desc.width = width_;
-        desc.height = height_;
-        desc.format = format;
-        desc.usage |= WGPUTextureUsage_StorageBinding;
-        desc.label = "lunar-node";
         for (NodeIndex index = 0; index < graph.nodes.size(); ++index) {
-            if (reachable[index] == 0) {
+            if (work[index] == NodeWork::Unused) {
                 continue;
             }
-            TextureLease lease = textures->acquire(desc);
-            if (!lease) {
+            if (!targets[index]) {
+                targets[index] = acquire_target(desc);
+            }
+            if (!targets[index]) {
                 throw std::runtime_error("texture pool could not allocate a graph node target");
             }
-            resources.textures.push_back(std::move(lease));
-            node_textures[index] = resources.textures.back().get();
-            node_views[index] = create_view(resources.textures.back().get(), "lunar-node-view");
+            node_textures[index] = targets[index].get();
+            node_views[index] = create_view(node_textures[index], "lunar-node-view");
             if (node_views[index] == nullptr) {
                 throw std::runtime_error("failed to create a node texture view");
             }
@@ -1665,7 +1743,7 @@ struct RenderExecutor::Impl {
 
         try {
             for (NodeIndex index = 0; index < graph.nodes.size(); ++index) {
-                if (reachable[index] == 0) {
+                if (work[index] != NodeWork::Render) {
                     continue;
                 }
                 const RenderNode& node = graph.nodes[index];
@@ -1837,6 +1915,12 @@ struct RenderExecutor::Impl {
         }
 
         wgpuBufferUnmap(readback);
+        for (NodeIndex index = 0; index < graph.nodes.size(); ++index) {
+            if (targets[index]) {
+                cache_node(graph.nodes[index].cache_key, std::move(targets[index]));
+            }
+        }
+        last_stats = stats;
         return result;
     }
 
@@ -1918,6 +2002,10 @@ RenderReadback RenderExecutor::render(const RenderGraph& graph) {
     return impl_->execute(graph);
 }
 
+RenderExecutionStats RenderExecutor::last_execution_stats() const noexcept {
+    return impl_->last_stats;
+}
+
 bool RenderExecutor::reload_shaders() {
     bool changed = false;
     for (auto& shader : impl_->shaders) {
@@ -1926,14 +2014,10 @@ bool RenderExecutor::reload_shaders() {
     if (!changed) {
         return false;
     }
-    for (auto& entry : impl_->pipelines) {
-        for (WGPURenderPipeline& pipeline : entry) {
-            if (pipeline != nullptr) {
-                wgpuRenderPipelineRelease(pipeline);
-                pipeline = nullptr;
-            }
-        }
-    }
+    impl_->release_pipelines();
+    impl_->cache_index.clear();
+    impl_->node_cache.clear();
+    impl_->cached_bytes = 0;
     return true;
 }
 

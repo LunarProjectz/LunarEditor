@@ -1,6 +1,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../golden/active_compute_scenes.hpp"
+
 #include "lunar/gpu/device.hpp"
 #include "lunar/gpu/render_executor.hpp"
 #include "lunar/gpu/render_graph.hpp"
@@ -9,7 +11,9 @@
 #include <glm/vec4.hpp>
 
 #include <array>
+#include <cstdlib>
 #include <memory>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -29,7 +33,11 @@ struct GpuContext {
     try {
         context->device = GpuDevice::create_headless();
     } catch (const std::exception&) {
-        return nullptr;
+        const char* allow_skip = std::getenv("LUNAR_ALLOW_GPU_SKIP");
+        if (allow_skip != nullptr && std::string_view(allow_skip) == "1") {
+            return nullptr;
+        }
+        throw;
     }
     context->pool = std::make_unique<TexturePool>(
         context->device->device(),
@@ -784,6 +792,81 @@ TEST_CASE("Deep Glow combines blurred highlights", "[gpu][render][fx]") {
         RenderContext{&project, nullptr});
     const RenderReadback frame = context->executor->render(graph);
     require_pixel(frame, 0, 0, glm::vec4(0.5, 0.5, 0.5, 1.0), 0.01F);
+}
+
+TEST_CASE("Active compute effects change patterned linear pixels", "[gpu][render][fx]") {
+    const auto context = make_context();
+    if (!context) {
+        SKIP("no Dawn GPU adapter is available");
+    }
+
+    struct Probe {
+        const char* effect;
+        std::uint32_t x;
+        std::uint32_t y;
+        glm::vec4 expected;
+    };
+    // CPU raster samples before RGBA8 clipping (generate_fixtures.py).
+    const std::array<Probe, 12> probes{{
+        {"deep-glow", 7, 7, {0.2006F, 0.0621F, 0.0116F, 0.0F}},
+        {"blur-mocurves", 6, 4, {0.25F, 0.125F, 0.0417F, 0.3333F}},
+        {"edge-rays", 5, 12, {1.2891F, 0.1641F, 0.6680F, 0.75F}},
+        {"unsharp-mask", 5, 13, {1.5234F, 0.1227F, 0.9224F, 0.75F}},
+        {"unsharp-mask", 7, 8, {-0.2465F, -0.1858F, -0.1146F, 0.0F}},
+        {"turbulent-displace", 6, 5, {0.0F, 0.0F, 0.0F, 0.0F}},
+        {"ripple-dissolve", 1, 0, {0.46875F, 0.234375F, 0.078125F, 0.625F}},
+        {"drop-shadow", 8, 7, {0.0862F, 0.1725F, 0.2588F, 0.3450F}},
+        {"bevel-alpha", 6, 8, {0.8569F, 0.5884F, 0.5518F, 1.0F}},
+        {"led", 6, 9, {0.1875F, 0.09375F, 0.03125F, 1.0F}},
+        {"jpeg", 8, 12, {0.6816F, 0.0682F, 0.4092F, 0.0F}},
+        {"folded", 6, 9, {1.0713F, 0.5356F, 0.6069F, 1.0F}},
+    }};
+    for (const golden::ComputeScene& scene : golden::kActiveComputeScenes) {
+        CAPTURE(scene.name);
+        const RenderGraph graph = golden::active_compute_graph(scene);
+        REQUIRE(graph.nodes.at(graph.root).kind == RenderNodeKind::ComputeFX);
+        REQUIRE(graph.nodes.at(graph.root).effect_match_name == scene.match_name);
+        const RenderReadback frame = context->executor->render(graph);
+        bool checked = false;
+        for (const Probe& probe : probes) {
+            if (scene.name == probe.effect) {
+                require_pixel(frame, probe.x, probe.y, probe.expected);
+                checked = true;
+            }
+        }
+        REQUIRE(checked);
+    }
+}
+
+TEST_CASE("HDR blends preserve signed premultiplied scene values", "[gpu][render]") {
+    const auto context = make_context();
+    if (!context) {
+        SKIP("no Dawn GPU adapter is available");
+    }
+
+    ProjectState project;
+    project.assets.push_back(make_solid_asset(4, 4, {6.0, -5.0, 1.5, 0.5}));
+    CompState comp = make_comp(4, 4, {-0.5, 2.0, 0.75, 0.5});
+    comp.layers.push_back(make_solid_layer(project.assets[0].id));
+    comp.layers[0].opacity = make_animated_property("opacity", make_number(50));
+
+    for (const Precision precision : {Precision::Half, Precision::Full}) {
+        for (const BlendMode mode : {BlendMode::Normal, BlendMode::LinearDodge}) {
+            CAPTURE(static_cast<int>(precision), static_cast<int>(mode));
+            RenderConfig config = linear_config(4, 4);
+            config.precision = precision;
+            comp.layers[0].blend = mode;
+            const RenderGraph graph = compile_render_graph(
+                comp, 0, config, RenderContext{&project, nullptr});
+            REQUIRE(graph.nodes.at(graph.root).kind == RenderNodeKind::CompositeBlend);
+            // As = 1/4, Ab = 1/2. Normal uses 1/4 Cs + 3/8 Cb.
+            // LinearDodge adds the overlap term 1/8 Cb.
+            const glm::vec4 expected = mode == BlendMode::Normal
+                ? glm::vec4(1.3125F, -0.5F, 0.65625F, 0.625F)
+                : glm::vec4(1.25F, -0.25F, 0.75F, 0.625F);
+            require_pixel(context->executor->render(graph), 0, 0, expected, 0.0001F);
+        }
+    }
 }
 
 TEST_CASE("Render executor matches the 15 blend-mode formulas", "[gpu][render]") {

@@ -2,10 +2,8 @@
 
 #include <pugixml.hpp>
 
-#include <algorithm>
 #include <cstdint>
 #include <fstream>
-#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,8 +36,8 @@ namespace {
         4);
 }
 
-[[nodiscard]] bool is_container_chunk(std::string_view kind) noexcept {
-    // Inferred clean-room container set. Unknown chunks remain opaque.
+[[nodiscard]] bool is_legacy_container_chunk(std::string_view kind) noexcept {
+    // Earlier synthetic fixtures used bare FourCCs for containers.
     return kind == "Fold" || kind == "Item" || kind == "Comp" || kind == "Layr"
         || kind == "tdgp" || kind == "eflp";
 }
@@ -49,7 +47,8 @@ namespace {
     std::size_t begin,
     std::size_t end,
     std::size_t depth,
-    std::size_t& node_count) {
+    std::size_t& node_count,
+    bool allow_legacy_containers) {
     if (depth > kMaxAepDepth) {
         throw AepParseError("RIFX: maximum nesting depth exceeded", begin);
     }
@@ -66,40 +65,39 @@ namespace {
 
         const std::string kind = fourcc_at(bytes, position);
         const std::uint32_t size = read_be32(bytes, position + 4, "RIFX chunk");
-        const std::uint64_t data_begin = static_cast<std::uint64_t>(position) + 8U;
-        const std::uint64_t data_end = data_begin + static_cast<std::uint64_t>(size);
-        const std::uint64_t padded_end = data_end + static_cast<std::uint64_t>(size & 1U);
-        if (data_end > end) {
+        const std::size_t data_begin = position + 8;
+        if (size > end - data_begin) {
             throw AepParseError("RIFX: chunk payload exceeds its container", position);
         }
+        const std::size_t data_end = data_begin + size;
+        const std::size_t padded_end = data_end + (size & 1U);
         if (padded_end > end) {
             throw AepParseError("RIFX: missing odd-size padding byte", position);
         }
 
+        ++node_count;
         AepNode node;
         node.kind = kind;
         node.offset = position;
-        const auto payload_begin = bytes.begin() + static_cast<std::ptrdiff_t>(data_begin);
-        const auto payload_end = bytes.begin() + static_cast<std::ptrdiff_t>(data_end);
-        node.data.assign(payload_begin, payload_end);
 
-        if (is_container_chunk(kind)) {
-            node.children = parse_chunk_list(
-                bytes,
-                static_cast<std::size_t>(data_begin),
-                static_cast<std::size_t>(data_end),
-                depth + 1,
-                node_count);
+        if (kind == "LIST") {
+            if (size < 4) {
+                throw AepParseError("RIFX: LIST payload is missing its type", position);
+            }
+            node.kind = fourcc_at(bytes, data_begin);
+            node.children = parse_chunk_list(bytes, data_begin + 4, data_end, depth + 1, node_count, false);
+        } else {
+            if (allow_legacy_containers && is_legacy_container_chunk(kind)) {
+                node.children = parse_chunk_list(bytes, data_begin, data_end, depth + 1, node_count, true);
+            }
+            const auto payload = bytes.subspan(data_begin, size);
+            node.data.assign(payload.begin(), payload.end());
         }
 
         children.push_back(std::move(node));
-        ++node_count;
-        position = static_cast<std::size_t>(padded_end);
+        position = padded_end;
     }
 
-    if (position != end) {
-        throw AepParseError("RIFX: chunk padding overran its container", position);
-    }
     return children;
 }
 
@@ -114,6 +112,7 @@ namespace {
         throw AepParseError("XML: maximum node count exceeded");
     }
 
+    ++node_count;
     AepNode node;
     node.kind = element.name();
     for (const auto& attribute : element.attributes()) {
@@ -126,7 +125,6 @@ namespace {
             node.text.append(child.value());
         }
     }
-    ++node_count;
     return node;
 }
 
@@ -193,7 +191,8 @@ AepDocument parse_aep_binary(std::span<const std::uint8_t> bytes) {
         12,
         static_cast<std::size_t>(total_size),
         1,
-        node_count);
+        node_count,
+        true);
     return document;
 }
 

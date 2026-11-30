@@ -33,6 +33,36 @@ TEST_CASE("Texture pool reuses released textures", "[gpu][pool]") {
     }
 }
 
+TEST_CASE("Texture pool retains multiple targets of one descriptor", "[gpu][pool]") {
+    const auto device = lunar::gpu::GpuDevice::create_headless();
+    lunar::gpu::TexturePool pool(device->device(), 1024 * 1024);
+    lunar::gpu::TextureDesc desc;
+    desc.width = 32;
+    desc.height = 32;
+    {
+        std::array<lunar::gpu::TextureLease, 4> leases;
+        for (auto& lease : leases) {
+            lease = pool.acquire(desc);
+            REQUIRE(lease);
+            REQUIRE_FALSE(lease.reused());
+        }
+    }
+    REQUIRE(pool.stats().cached == 4);
+    {
+        std::array<lunar::gpu::TextureLease, 4> leases;
+        for (auto& lease : leases) {
+            lease = pool.acquire(desc);
+            REQUIRE(lease);
+            REQUIRE(lease.reused());
+        }
+    }
+    REQUIRE(pool.stats().created == 4);
+    pool.trim(2 * 32 * 32 * 8);
+    REQUIRE(pool.stats().cached == 2);
+    desc.mip_level_count = 33;
+    REQUIRE_FALSE(pool.acquire(desc));
+}
+
 TEST_CASE("Texture pool evicts least-recently-used entries", "[gpu][pool]") {
     const auto device = lunar::gpu::GpuDevice::create_headless();
     lunar::gpu::TextureDesc desc;

@@ -24,7 +24,8 @@ struct AepAttribute {
 };
 
 /// Format-neutral node. Binary nodes use FourCC `kind`, raw `data`, and file
-/// `offset`; XML nodes use element `kind`, attributes, and direct `text`.
+/// `offset`. A LIST uses its list type as `kind` and stores its payload as
+/// children. XML nodes use element `kind`, attributes, and direct `text`.
 struct AepNode {
     std::string kind;
     std::vector<std::uint8_t> data;

@@ -246,10 +246,6 @@ public:
                 continue;
             }
 
-            if (is_non_rendering(layer)) {
-                continue;
-            }
-
             if (run_of_[index] != kInvalidIndex) {
                 const std::uint32_t run = run_of_[index];
                 if (run_node_[run] != kInvalidNode) {
@@ -257,6 +253,10 @@ public:
                 }
                 on_3d_run(run, accumulator);
                 stats_.layers_rendered += static_cast<std::uint32_t>(runs_[run].size());
+                continue;
+            }
+
+            if (is_non_rendering(layer)) {
                 continue;
             }
 
@@ -432,7 +432,7 @@ private:
             result = static_cast<TimeTicks>(std::llround(raw));
         }
 
-        if (comp_.frame_rate.is_valid()) {
+        if (layer.effects_enabled && comp_.frame_rate.is_valid()) {
             for (const auto& effect : layer.effects) {
                 if (!effect.enabled
                     || (effect.match_name != "dag.time_jitter"
@@ -742,9 +742,7 @@ private:
         value.feather = std::max(
             0.0,
             number_property(mask.feather, 0.0, layer_id, "mask feather"));
-        value.expansion = std::max(
-            0.0,
-            number_property(mask.expansion, 0.0, layer_id, "mask expansion"));
+        value.expansion = number_property(mask.expansion, 0.0, layer_id, "mask expansion");
         value.opacity = std::clamp(
             number_property(mask.opacity, 100.0, layer_id, "mask opacity") / 100.0,
             0.0,
@@ -1152,9 +1150,6 @@ private:
         if (has_enabled_effects(layer)) {
             adjusted = apply_effects(adjusted, layer, index, false);
         }
-        if (!layer.masks.empty()) {
-            adjusted = add_mask_node(adjusted, layer);
-        }
         if (adjusted == accumulator) {
             return accumulator;
         }
@@ -1163,17 +1158,29 @@ private:
         if (opacity <= kOpacityEpsilon) {
             return accumulator;
         }
-        if (opacity >= 1.0 - kOpacityEpsilon && layer.blend == BlendMode::Normal) {
+        if (opacity >= 1.0 - kOpacityEpsilon && layer.blend == BlendMode::Normal
+            && layer.masks.empty() && layer.mode == TrackMatteMode::None) {
             return adjusted;
         }
 
+        if (!layer.masks.empty()) {
+            adjusted = add_mask_node(adjusted, layer);
+        }
+        NodeIndex matte = kInvalidNode;
+        const TrackMatteMode matte_mode = resolve_matte(index, matte);
         RenderNode composite;
         composite.kind = RenderNodeKind::CompositeBlend;
         composite.debug_name = layer.name.empty() ? "adjustment" : layer.name + "/adjustment";
         composite.layer_id = layer.id;
-        composite.inputs = {accumulator, adjusted, kInvalidNode};
+        composite.inputs = {accumulator, adjusted, matte};
         composite.blend = layer.blend;
         composite.opacity = opacity;
+        composite.track_matte = matte_mode;
+        if (matte != kInvalidNode) {
+            const std::uint32_t matte_index = find_layer_index(layer.track_matte_layer_id);
+            composite.matte_opacity = layer_opacity(
+                comp_.layers[matte_index == kInvalidIndex ? index - 1 : matte_index]);
+        }
         return add_node(std::move(composite));
     }
 

@@ -5,10 +5,12 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QStyleFactory>
+#include <QSettings>
 
 int main(int argc, char** argv)
 {
     QApplication app(argc, argv);
+    app.setOrganizationName("LunarEditor");
     app.setApplicationName("LunarEditor");
     app.setStyle(QStyleFactory::create("Fusion"));
 
@@ -27,16 +29,24 @@ int main(int argc, char** argv)
 
     auto window = makeWorkspace();
     window->resize(1600, 1000);
+    if (!parser.isSet(screenshot) && !parser.isSet(screenshotDir)) {
+        QSettings settings;
+        const auto layout = settings.value("workspace/layout").toByteArray();
+        if (!layout.isEmpty())
+            window->restoreState(layout);
+        window->show();
+        const int result = app.exec();
+        settings.setValue("workspace/layout", window->saveState());
+        return result;
+    }
     window->show();
-    if (!parser.isSet(screenshot) && !parser.isSet(screenshotDir))
-        return app.exec();
 
     const QString path = parser.isSet(screenshot)
         ? parser.value(screenshot) : QDir(parser.value(screenshotDir)).filePath("workspace.png");
     app.processEvents();
     const QImage capture = window->grab().toImage();
     if (!QDir().mkpath(QFileInfo(path).absolutePath())
-        || !capture.scaled(window->size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation).save(path, "PNG")) {
+        || !capture.save(path, "PNG")) {
         qCritical("Unable to save workspace screenshot to %s", qPrintable(path));
         return 1;
     }

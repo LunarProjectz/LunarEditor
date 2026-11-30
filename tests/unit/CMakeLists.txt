@@ -52,7 +52,7 @@ add_executable(lunar_aep_tests
     aep_importer_test.cpp
     aep_parser_test.cpp
     aep_translator_test.cpp)
-target_link_libraries(lunar_aep_tests PRIVATE lunar_io_aep Catch2::Catch2WithMain)
+target_link_libraries(lunar_aep_tests PRIVATE lunar_io_aep lunar_gpu Catch2::Catch2WithMain)
 target_compile_definitions(lunar_aep_tests PRIVATE LUNAR_PROJECT_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 catch_discover_tests(lunar_aep_tests
     TEST_PREFIX "unit/aep/"
@@ -134,7 +134,7 @@ add_test(NAME lunar_cli.run_golden_tests
         "-DLUNAR_CLI_EXECUTABLE=$<TARGET_FILE:lunar_cli>"
         "-DLUNAR_CLI_ARGUMENTS=--run-golden-tests"
         -DLUNAR_CLI_EXPECTED_EXIT=0
-        "-DLUNAR_CLI_EXPECTED_STDOUT=golden tests passed: 11 scenes"
+        "-DLUNAR_CLI_EXPECTED_STDOUT=golden tests passed: 22 scenes"
         -DLUNAR_CLI_EXPECTED_STDERR_EMPTY=TRUE
         -P "${CMAKE_CURRENT_LIST_DIR}/cli_process_check.cmake")
 set_tests_properties(lunar_cli.run_golden_tests PROPERTIES LABELS "cli;gpu;golden")

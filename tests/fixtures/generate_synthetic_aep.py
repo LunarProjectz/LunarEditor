@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the original synthetic RIFX fixture used by parser/CLI tests."""
+"""Generate a synthetic AEP fixture using standard big-endian RIFX LIST framing."""
 
 from pathlib import Path
 import struct
@@ -12,20 +12,24 @@ def chunk(tag: bytes, payload: bytes) -> bytes:
     return data
 
 
+def list_chunk(list_type: bytes, children: bytes) -> bytes:
+    return chunk(b"LIST", list_type + children)
+
+
 def main() -> None:
     property_node = chunk(b"tdmn", b"property")
-    group = chunk(b"tdgp", property_node)
+    group = list_chunk(b"parT", property_node)
     layer = b"".join(
         [
-            chunk(b"tdgp", group),
+            list_chunk(b"tdgp", group),
             chunk(b"pard", bytes([0, 1, 2, 3, 4])),
             chunk(b"ldat", b"layer-data"),
             chunk(b"lhd3", b"header"),
         ]
     )
-    comp = chunk(b"Layr", layer)
-    item = chunk(b"Comp", comp)
-    folder = chunk(b"Item", item)
+    comp = list_chunk(b"Layr", layer)
+    item = list_chunk(b"Comp", comp)
+    folder = list_chunk(b"Item", item)
     effects = b"".join(
         [
             chunk(b"pjef", b"ADBE Fill"),
@@ -37,8 +41,8 @@ def main() -> None:
     form = b"Egg!" + b"".join(
         [
             chunk(b"head", b"synthetic-version"),
-            chunk(b"eflp", effects),
-            chunk(b"Fold", folder),
+            list_chunk(b"eflp", effects),
+            list_chunk(b"Fold", folder),
         ]
     )
     data = b"RIFX" + struct.pack(">I", len(form)) + form

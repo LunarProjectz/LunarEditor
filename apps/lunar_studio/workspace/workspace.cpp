@@ -1,8 +1,18 @@
 #include "workspace.hpp"
+#include "session.hpp"
 #include "../widgets/widgets.hpp"
 
+#include <QAbstractSpinBox>
 #include <QAction>
+#include <QApplication>
+#include <QComboBox>
+#include <QKeyEvent>
+#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QDockWidget>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QElapsedTimer>
 #include <QVBoxLayout>
 #include <QKeySequence>
@@ -13,6 +23,7 @@
 #include <QToolBar>
 #include <QTreeWidget>
 
+#include <algorithm>
 #include <memory>
 
 namespace {
@@ -60,7 +71,7 @@ QLabel* label(const QString& text, const char* role)
     return result;
 }
 
-QWidget* projectPanel()
+QWidget* projectPanel(StudioSession& session)
 {
     auto* panel = new QWidget;
     auto* layout = new QVBoxLayout(panel);
@@ -70,36 +81,82 @@ QWidget* projectPanel()
     tree->setHeaderLabels({"Name", "Type"});
     tree->setColumnWidth(0, 163);
     tree->setAlternatingRowColors(true);
-    auto* comp = new QTreeWidgetItem(tree, {"Penumbra", "Composition"});
-    auto* precomps = new QTreeWidgetItem(tree, {"Precomps", "Folder"});
-    new QTreeWidgetItem(precomps, {"Eclipse Rig", "Composition"});
-    auto* artwork = new QTreeWidgetItem(tree, {"Artwork", "Folder"});
-    new QTreeWidgetItem(artwork, {"Lunar Disc", "Shape"});
-    new QTreeWidgetItem(artwork, {"Star Field", "Shape"});
-    tree->expandAll();
-    tree->setCurrentItem(comp);
     layout->addWidget(tree, 1);
-    auto* footer = label("  2 compositions  /  2 artwork items", "muted");
+    auto* footer = label({}, "muted");
     layout->addWidget(footer);
+    const auto refresh = [&session, tree, footer] {
+        tree->clear();
+        const auto& project = session.document().project();
+        QTreeWidgetItem* precomps = nullptr;
+        for (const auto& comp : project.comps) {
+            if (comp.id != project.comps.front().id && !precomps)
+                precomps = new QTreeWidgetItem(tree, {"Precomps", "Folder"});
+            const QStringList columns{QString::fromStdString(comp.name), "Composition"};
+            auto* item = comp.id == project.comps.front().id ? new QTreeWidgetItem(tree, columns)
+                                                           : new QTreeWidgetItem(precomps, columns);
+            item->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(comp.id));
+            if (comp.id == session.document().active_comp_id())
+                tree->setCurrentItem(item);
+        }
+        if (!project.assets.empty()) {
+            auto* artwork = new QTreeWidgetItem(tree, {"Artwork", "Folder"});
+            for (const auto& asset : project.assets) {
+                const QString type = asset.kind == lunar::AssetKind::Solid ? "Solid"
+                    : asset.kind == lunar::AssetKind::Audio ? "Audio" : "Footage";
+                new QTreeWidgetItem(artwork, {QString::fromStdString(asset.name), type});
+            }
+        }
+        tree->expandAll();
+        footer->setText(QString("  %1 compositions  /  %2")
+                            .arg(project.comps.size())
+                            .arg(project.assets.size() == 1 ? QString("1 artwork item")
+                                                           : QString("%1 artwork items").arg(project.assets.size())));
+    };
+    QObject::connect(tree, &QTreeWidget::itemDoubleClicked, panel, [&session](QTreeWidgetItem* item) {
+        session.openComposition(item->data(0, Qt::UserRole).toULongLong());
+    });
+    QObject::connect(&session, &StudioSession::sceneChanged, panel, refresh);
+    refresh();
     return panel;
 }
 
-QWidget* controlsPanel()
+QWidget* controlsPanel(StudioSession& session)
 {
     auto* panel = new QWidget;
     auto* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(13, 12, 13, 12);
-    layout->addWidget(label("Eclipse Rim", "accent"));
+    auto* heading = label({}, "accent");
+    layout->addWidget(heading);
     auto* tree = new QTreeWidget;
-    tree->setAccessibleName("Demo effect parameters");
+    tree->setAccessibleName("Selected layer effect parameters");
     tree->setHeaderLabels({"Parameter", "Value"});
     tree->setColumnWidth(0, 150);
-    auto* glow = new QTreeWidgetItem(tree, {"Deep Glow", "On"});
-    new QTreeWidgetItem(glow, {"Radius", "48 px"});
-    new QTreeWidgetItem(glow, {"Intensity", "1.25"});
-    new QTreeWidgetItem(glow, {"Threshold", "0.64"});
-    glow->setExpanded(true);
     layout->addWidget(tree);
+    const auto refresh = [&session, heading, tree] {
+        const auto comp = session.snapshot();
+        const auto layer = std::ranges::find(comp->layers, session.selectedLayer(), &lunar::LayerState::id);
+        tree->clear();
+        heading->setText(layer == comp->layers.end() ? "No layer selected" : QString::fromStdString(layer->name));
+        if (layer == comp->layers.end())
+            return;
+        for (const auto& effect : layer->effects) {
+            auto* item = new QTreeWidgetItem(tree, {QString::fromStdString(effect.name),
+                layer->effects_enabled && effect.enabled ? "On" : "Off"});
+            for (const auto& param : effect.parameters) {
+                QString value;
+                if (const auto* number = std::get_if<double>(&param.base_value))
+                    value = QString::number(*number);
+                auto name = QString::fromStdString(param.match_name);
+                if (!name.isEmpty())
+                    name[0] = name.front().toUpper();
+                new QTreeWidgetItem(item, {name, value});
+            }
+            item->setExpanded(true);
+        }
+    };
+    QObject::connect(&session, &StudioSession::sceneChanged, panel, refresh);
+    QObject::connect(&session, &StudioSession::selectionChanged, panel, refresh);
+    refresh();
     return panel;
 }
 
@@ -115,21 +172,29 @@ QWidget* effectsPanel(QLineEdit*& search)
     search->setClearButtonEnabled(true);
     layout->addWidget(search);
     auto* tree = new QTreeWidget;
-    tree->setAccessibleName("Demo effects and presets");
+    tree->setAccessibleName("Effects and presets");
     tree->setHeaderHidden(true);
     tree->setAlternatingRowColors(true);
-    const auto category = [tree](const QString& title, const QStringList& entries, bool expanded) {
+    const auto category = [tree](const QString& title, const QStringList& descriptors) {
         auto* group = new QTreeWidgetItem(tree, {title});
         group->setForeground(0, QColor("#c2d2de"));
-        for (const QString& entry : entries)
-            new QTreeWidgetItem(group, {entry});
-        group->setExpanded(expanded);
+        for (const QString& id : descriptors) {
+            QFile descriptor(":/effects/" + id + ".meta.json");
+            if (!descriptor.open(QIODevice::ReadOnly))
+                continue;
+            const auto effect = QJsonDocument::fromJson(descriptor.readAll()).object();
+            const auto name = effect.value("display_name").toString();
+            if (!name.isEmpty())
+                new QTreeWidgetItem(group, {name});
+        }
+        return group;
     };
-    category("Blur & Sharpen", {"Blur Mo Curves", "Unsharp Mask"}, true);
-    category("Color Correction", {"Brightness & Contrast", "Curves", "Hue / Saturation"}, true);
-    category("Distort", {"Motion Tile", "Ripple Dissolve", "Turbulent Displace"}, false);
-    category("Layer Styles", {"Bevel Alpha", "Drop Shadow"}, false);
-    category("Stylize", {"Deep Glow", "Edge Rays", "Texture Folded"}, true);
+    category("Blur & Sharpen", {"blur_mocurves", "unsharp_mask"})->setExpanded(true);
+    category("Color Correction", {"brightness_contrast", "curves", "hue_sat", "change_color", "fill", "invert", "tritone"})->setExpanded(true);
+    category("Distort", {"motion_tile", "ripple_dissolve", "turbulent_displace"});
+    category("Layer Styles", {"bevel_alpha", "drop_shadow"});
+    category("Stylize", {"deep_glow", "edge_rays", "stylize_folded", "stylize_led", "stylize_jpeg"})->setExpanded(true);
+    category("Time", {"time_jitter"});
     layout->addWidget(tree, 1);
     QObject::connect(search, &QLineEdit::textChanged, tree, [tree](const QString& query) {
         for (int i = 0; i < tree->topLevelItemCount(); ++i) {
@@ -158,46 +223,95 @@ QDockWidget* dock(QMainWindow& window, const QString& title, QWidget* widget, Qt
     return result;
 }
 
-void addShortcuts(QMainWindow& window, QMenu& menu, QWidget* viewer, QWidget* timeline)
-{
-    struct Binding {
-        const char* title;
-        const char* sequence;
-    };
-    const Binding bindings[] = {
-        {"Position", "P"}, {"Scale", "S"}, {"Rotation", "R"}, {"Opacity", "T"},
-        {"Anchor Point", "A"}, {"Keyframes", "U"}, {"Masks", "M"}, {"Effects", "E"},
-        {"Easy Ease", "F9"}, {"Play / Pause", "Space"}, {"Set Work Area Start", "B"},
-        {"Set Work Area End", "N"}, {"Split Layer", "Ctrl+Shift+D"},
-        {"Precompose", "Ctrl+Shift+C"},
-    };
-    auto lastU = std::make_shared<QElapsedTimer>();
-    for (const auto& binding : bindings) {
-        auto* action = menu.addAction(QString::fromUtf8(binding.title));
-        action->setShortcut(QKeySequence(QString::fromUtf8(binding.sequence)));
-        action->setShortcutVisibleInContextMenu(true);
-        action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-        action->setAutoRepeat(false);
-        viewer->addAction(action);
-        timeline->addAction(action);
-        QObject::connect(action, &QAction::triggered, &window, [&window, action, lastU] {
-            QString command = action->text();
-            const bool keyframes = action->shortcut() == QKeySequence(Qt::Key_U);
-            if (keyframes && lastU->isValid() && lastU->elapsed() <= 450) {
-                command = "Modified Properties";
-                lastU->invalidate();
-            } else if (keyframes) {
-                lastU->start();
-            } else {
-                lastU->invalidate();
-            }
-            window.statusBar()->showMessage(command + "  ·  Available in a later editing milestone", 3000);
-        });
+class ShortcutFocusGuard final : public QObject {
+public:
+    explicit ShortcutFocusGuard(QMainWindow& window) : QObject(&window), window_(window)
+    {
+        qApp->installEventFilter(this);
     }
-    auto* modified = menu.addAction("Modified Properties (U U)");
-    QObject::connect(modified, &QAction::triggered, &window, [&window] {
-        window.statusBar()->showMessage("Modified Properties  ·  Available in a later editing milestone", 3000);
+
+    void track(QAction* action) { actions_.push_back(action); }
+    QElapsedTimer lastU;
+
+protected:
+    bool eventFilter(QObject* target, QEvent* event) override
+    {
+        if (event->type() != QEvent::ShortcutOverride)
+            return false;
+        auto* widget = qobject_cast<QWidget*>(target);
+        if (!widget || (widget != &window_ && !window_.isAncestorOf(widget)))
+            return false;
+
+        auto* key = static_cast<QKeyEvent*>(event);
+        const QKeySequence sequence(key->keyCombination());
+        if (sequence != QKeySequence(Qt::Key_U))
+            lastU.invalidate();
+        for (auto* parent = widget; parent && parent != &window_; parent = parent->parentWidget()) {
+            if (qobject_cast<QLineEdit*>(parent) || qobject_cast<QTextEdit*>(parent)
+                || qobject_cast<QPlainTextEdit*>(parent) || qobject_cast<QAbstractSpinBox*>(parent)
+                || qobject_cast<QComboBox*>(parent)) {
+                lastU.invalidate();
+                if (std::ranges::any_of(actions_, [&sequence](QAction* action) {
+                        return action->shortcuts().contains(sequence);
+                    })) {
+                    key->accept();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+private:
+    QMainWindow& window_;
+    QList<QAction*> actions_;
+};
+
+void addShortcuts(QMainWindow& window, QMenu& menu, StudioSession& session)
+{
+    using Reveal = StudioSession::Reveal;
+    auto* guard = new ShortcutFocusGuard(window);
+    const auto bind = [&](const QString& title, const QList<QKeySequence>& keys, auto handler) {
+        auto* action = menu.addAction(title);
+        action->setShortcuts(keys);
+        action->setShortcutContext(Qt::WindowShortcut);
+        action->setAutoRepeat(false);
+        window.addAction(action);
+        guard->track(action);
+        QObject::connect(action, &QAction::triggered, &session, [handler, guard, keys] {
+            if (!keys.contains(QKeySequence(Qt::Key_U)))
+                guard->lastU.invalidate();
+            handler();
+        });
+    };
+    const auto reveal = [&](const QString& title, Qt::Key key, Reveal value) {
+        bind(title, {QKeySequence(key)}, [&session, value] { session.toggleReveal(value); });
+    };
+    reveal("Position", Qt::Key_P, Reveal::Position);
+    reveal("Scale", Qt::Key_S, Reveal::Scale);
+    reveal("Rotation", Qt::Key_R, Reveal::Rotation);
+    reveal("Opacity", Qt::Key_T, Reveal::Opacity);
+    reveal("Anchor Point", Qt::Key_A, Reveal::Anchor);
+    reveal("Masks", Qt::Key_M, Reveal::Masks);
+    reveal("Effects", Qt::Key_E, Reveal::Effects);
+    bind("Keyframes", {QKeySequence(Qt::Key_U)}, [&session, guard] {
+        if (guard->lastU.isValid() && guard->lastU.elapsed() <= QApplication::doubleClickInterval()) {
+            guard->lastU.invalidate();
+            session.toggleReveal(Reveal::Modified);
+        } else {
+            guard->lastU.start();
+            session.toggleReveal(Reveal::Animated);
+        }
     });
+    bind("Modified Properties (U U)", {}, [&session] { session.toggleReveal(Reveal::Modified); });
+    bind("Easy Ease", {QKeySequence(Qt::Key_F9)}, [&session] { session.easyEase(); });
+    bind("Play / Pause", {QKeySequence(Qt::Key_Space)}, [&session] { session.togglePlayback(); });
+    bind("Set Work Area Start", {QKeySequence(Qt::Key_B)}, [&session] { session.setWorkArea(true); });
+    bind("Set Work Area End", {QKeySequence(Qt::Key_N)}, [&session] { session.setWorkArea(false); });
+    bind("Split Layer", {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D)}, [&session] { session.splitLayer(); });
+    bind("Precompose", {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C)}, [&session] { session.precompose(); });
+    bind("Undo", QKeySequence::keyBindings(QKeySequence::Undo), [&session] { session.undo(); });
+    bind("Redo", QKeySequence::keyBindings(QKeySequence::Redo), [&session] { session.redo(); });
 }
 
 } // namespace
@@ -207,22 +321,27 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     auto window = std::make_unique<QMainWindow>();
     window->setFocusPolicy(Qt::StrongFocus);
     window->setFocus();
-    window->setWindowTitle("LunarEditor — Penumbra");
+    auto* session = new StudioSession(window.get());
+    const auto refreshTitle = [main = window.get(), session] {
+        main->setWindowTitle("LunarEditor — " + QString::fromStdString(session->snapshot()->name));
+    };
+    QObject::connect(session, &StudioSession::sceneChanged, window.get(), refreshTitle);
+    refreshTitle();
     window->setStyleSheet(QString::fromLatin1(style));
     window->setDockOptions(QMainWindow::AllowNestedDocks | QMainWindow::AllowTabbedDocks);
     window->setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
     window->setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
     window->setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
 
-    auto* project = dock(*window, "Project", projectPanel(), Qt::TopDockWidgetArea);
+    auto* project = dock(*window, "Project", projectPanel(*session), Qt::TopDockWidgetArea);
     project->setMinimumWidth(270);
-    auto* controls = dock(*window, "Effect Controls", controlsPanel(), Qt::TopDockWidgetArea);
-    auto* viewer = dock(*window, "Comp Viewer", makePreview(), Qt::TopDockWidgetArea);
+    auto* controls = dock(*window, "Effect Controls", controlsPanel(*session), Qt::TopDockWidgetArea);
+    auto* viewer = dock(*window, "Comp Viewer", makePreview(*session), Qt::TopDockWidgetArea);
     QLineEdit* search = nullptr;
     auto* effects = dock(*window, "Effects && Presets", effectsPanel(search), Qt::TopDockWidgetArea);
     effects->setObjectName("Effects & Presets");
     effects->setMinimumWidth(230);
-    auto* timeline = dock(*window, "Timeline", makeTimeline(), Qt::BottomDockWidgetArea);
+    auto* timeline = dock(*window, "Timeline", makeTimeline(*session), Qt::BottomDockWidgetArea);
 
     window->splitDockWidget(project, viewer, Qt::Horizontal);
     window->splitDockWidget(viewer, effects, Qt::Horizontal);
@@ -239,7 +358,7 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     QObject::connect(quit, &QAction::triggered, window.get(), &QWidget::close);
 
     auto* shortcuts = menu->addMenu("&Shortcuts");
-    addShortcuts(*window, *shortcuts, viewer->widget(), timeline->widget());
+    addShortcuts(*window, *shortcuts, *session);
 
     auto* panels = menu->addMenu("&Window");
     for (auto* panel : {project, controls, viewer, effects, timeline})
@@ -268,7 +387,11 @@ std::unique_ptr<QMainWindow> makeWorkspace()
         project->raise();
     });
 
-    window->statusBar()->addWidget(label("Demo composition", "accent"));
+    auto* playback = label("Composition", "accent");
+    window->statusBar()->addWidget(playback);
+    QObject::connect(session, &StudioSession::playbackChanged, playback, [session, playback] {
+        playback->setText(session->playing() ? "Playing" : "Composition");
+    });
     window->statusBar()->addPermanentWidget(label("P Position   ·   U Keyframes   ·   F9 Easy Ease   ·   Shortcuts menu", "muted"));
     return window;
 }

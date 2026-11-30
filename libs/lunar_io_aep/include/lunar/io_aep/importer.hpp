@@ -20,8 +20,9 @@ struct AepImportResult {
 };
 
 /// Converts the format-neutral AST into a valid minimal Lunar project. Explicit
-/// XML metadata and discoverable effect match names are imported; undecoded AE
-/// binary semantics are recorded as report warnings rather than fabricated.
+/// XML composition durations may use durationTicks or duration in seconds.
+/// Imported adjustment layers span their composition, which defaults to 10
+/// seconds. Undecoded binary semantics are recorded as report warnings.
 [[nodiscard]] AepImportResult import_aep_document(
     const AepDocument& document,
     std::string_view source_name,

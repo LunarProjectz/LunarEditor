@@ -1,5 +1,6 @@
 #pragma once
 
 class QWidget;
-QWidget* makePreview();
-QWidget* makeTimeline();
+class StudioSession;
+QWidget* makePreview(StudioSession& session);
+QWidget* makeTimeline(StudioSession& session);

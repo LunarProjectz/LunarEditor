@@ -21,4 +21,9 @@ struct EffectTranslationOptions {
     std::span<const EffectInstance> effects,
     EffectTranslationOptions options = {});
 
+[[nodiscard]] ImportReport translate_effects(
+    LayerState& layer,
+    std::span<const EffectInstance> effects,
+    EffectTranslationOptions options = {});
+
 } // namespace lunar::io_aep

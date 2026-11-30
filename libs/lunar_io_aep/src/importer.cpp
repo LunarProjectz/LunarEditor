@@ -1,13 +1,12 @@
 #include "lunar/io_aep/importer.hpp"
 
-#include "lunar/core/validate.hpp"
-
-#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string>
@@ -17,6 +16,8 @@
 
 namespace lunar::io_aep {
 namespace {
+
+constexpr TimeTicks kDefaultCompDuration = 10 * kTicksPerSecond;
 
 [[nodiscard]] std::string_view trim(std::string_view text) noexcept {
     while (!text.empty() && (text.front() == '\0' || text.front() == ' ' || text.front() == '\t'
@@ -52,20 +53,33 @@ namespace {
     return std::nullopt;
 }
 
-[[nodiscard]] const AepNode* find_first_recursive(
-    const AepNode& node,
-    std::initializer_list<std::string_view> kinds) {
-    for (const auto kind : kinds) {
-        if (node.kind == kind) {
-            return &node;
-        }
+[[nodiscard]] bool is_comp(const AepNode& node) noexcept {
+    return node.kind == "Comp" || node.kind == "comp";
+}
+
+[[nodiscard]] bool is_layer(const AepNode& node) noexcept {
+    return node.kind == "Layr" || node.kind == "layer";
+}
+
+void collect_comps(const AepNode& node, std::vector<const AepNode*>& comps) {
+    if (is_comp(node)) {
+        comps.push_back(&node);
     }
     for (const auto& child : node.children) {
-        if (const auto* match = find_first_recursive(child, kinds); match != nullptr) {
-            return match;
-        }
+        collect_comps(child, comps);
     }
-    return nullptr;
+}
+
+void collect_layers(const AepNode& scope, std::vector<const AepNode*>& layers) {
+    for (const auto& child : scope.children) {
+        if (is_comp(child)) {
+            continue;
+        }
+        if (is_layer(child)) {
+            layers.push_back(&child);
+        }
+        collect_layers(child, layers);
+    }
 }
 
 [[nodiscard]] std::optional<std::int32_t> positive_dimension(
@@ -101,8 +115,9 @@ namespace {
     }
 
     try {
-        const double value = std::stod(std::string(text));
-        if (!std::isfinite(value) || value <= 0.0 || value > 10'000.0) {
+        std::size_t consumed = 0;
+        const double value = std::stod(std::string(text), &consumed);
+        if (consumed != text.size() || !std::isfinite(value) || value < 0.0005 || value > 10'000.0) {
             return std::nullopt;
         }
         if (std::fabs(value - 23.976) <= 0.001) {
@@ -128,30 +143,110 @@ namespace {
     return parse_frame_rate(*value);
 }
 
-void collect_effect_names(
+[[nodiscard]] TimeTicks comp_duration(const AepNode& node) {
+    if (const auto value = attribute_value(node, {"durationTicks"})) {
+        TimeTicks ticks = 0;
+        const auto* end = value->data() + value->size();
+        const auto parsed = std::from_chars(value->data(), end, ticks);
+        if (parsed.ec == std::errc{} && parsed.ptr == end && ticks > 0) {
+            return ticks;
+        }
+    }
+    if (const auto value = attribute_value(node, {"duration"})) {
+        try {
+            std::size_t consumed = 0;
+            const long double seconds = std::stold(*value, &consumed);
+            const long double ticks = std::round(seconds * kTicksPerSecond);
+            // An exclusive power-of-two bound also works when long double is binary64.
+            if (consumed == value->size() && ticks >= 1
+                && ticks < std::ldexp(1.0L, std::numeric_limits<TimeTicks>::digits)) {
+                return static_cast<TimeTicks>(ticks);
+            }
+        } catch (const std::exception&) {
+            // Unusable metadata gets the same duration as absent metadata.
+        }
+    }
+    return kDefaultCompDuration;
+}
+
+void collect_effects(
     const AepNode& node,
     AepFormat format,
-    std::vector<std::string>& names) {
+    std::vector<EffectInstance>& effects) {
+    std::string name;
     if (format == AepFormat::BinaryRifx && node.kind == "pjef") {
         const std::string raw(node.data.begin(), node.data.end());
-        const auto name = trim(raw);
-        if (!name.empty()) {
-            names.emplace_back(name);
-        }
+        name = trim(raw);
     } else if (format == AepFormat::Xml && (node.kind == "pjef" || node.kind == "effect")) {
-        if (const auto match_name = attribute_value(node, {"matchName", "match_name", "ae_match_name"});
-            match_name.has_value() && !match_name->empty()) {
-            names.push_back(*match_name);
-        } else {
-            const auto name = trim(node.text);
-            if (!name.empty()) {
-                names.emplace_back(name);
-            }
+        name = attribute_value(node, {"matchName", "match_name", "ae_match_name"}).value_or("");
+        if (name.empty()) {
+            name = trim(node.text);
         }
+    }
+    if (!name.empty()) {
+        EffectInstance effect;
+        effect.match_name = std::move(name);
+        effects.push_back(std::move(effect));
     }
 
     for (const auto& child : node.children) {
-        collect_effect_names(child, format, names);
+        if (format == AepFormat::Xml && (is_comp(child) || is_layer(child))) {
+            continue;
+        }
+        collect_effects(child, format, effects);
+    }
+}
+
+[[nodiscard]] CompState make_comp(const AepNode* node, ImportReport& report) {
+    CompState comp;
+    comp.name = "Comp 1";
+    comp.duration = node ? comp_duration(*node) : kDefaultCompDuration;
+    comp.work_area_end = comp.duration;
+    if (!node) {
+        report.warnings.push_back("No composition metadata found; created a default 1920x1080 24 fps comp.");
+        return comp;
+    }
+    if (const auto name = attribute_value(*node, {"name"}); name && !name->empty()) {
+        comp.name = *name;
+    }
+    if (const auto width = positive_dimension(*node, "width")) {
+        comp.width = *width;
+    } else {
+        report.warnings.push_back("Composition width missing or invalid; using 1920.");
+    }
+    if (const auto height = positive_dimension(*node, "height")) {
+        comp.height = *height;
+    } else {
+        report.warnings.push_back("Composition height missing or invalid; using 1080.");
+    }
+    if (const auto frame_rate = frame_rate_from_node(*node)) {
+        comp.frame_rate = *frame_rate;
+    } else {
+        report.warnings.push_back("Composition frame rate missing or invalid; using 24 fps.");
+    }
+    return comp;
+}
+
+void add_layer(
+    CompState& comp,
+    const AepNode* node,
+    const std::vector<EffectInstance>& effects,
+    EffectTranslationOptions options,
+    ImportReport& report) {
+    auto& layer = comp.layers.emplace_back();
+    layer.name = "Imported Effects";
+    layer.kind = LayerKind::Adjustment;
+    layer.out_point = comp.duration;
+    if (node) {
+        if (const auto name = attribute_value(*node, {"name"}); name && !name->empty()) {
+            layer.name = *name;
+        }
+    }
+    if (!effects.empty()) {
+        auto translated = translate_effects(layer, effects, options);
+        report.entries.insert(report.entries.end(),
+            std::make_move_iterator(translated.entries.begin()),
+            std::make_move_iterator(translated.entries.end()));
     }
 }
 
@@ -174,71 +269,51 @@ AepImportResult import_aep_document(
         ? project_name_from_source(source_name)
         : options.project_name;
 
+    std::vector<const AepNode*> comps;
+    collect_comps(document.root, comps);
     if (document.format == AepFormat::BinaryRifx) {
         result.report.warnings.push_back(
             "Binary AE layer/transform/keyframe semantics are not decoded; imported discoverable effects only.");
-    } else {
-        result.report.warnings.push_back(
-            "XML import is limited to explicit composition metadata and effect elements.");
+        auto comp = make_comp(comps.empty() ? nullptr : comps.front(), result.report);
+        std::vector<EffectInstance> effects;
+        collect_effects(document.root, document.format, effects);
+        add_layer(comp, nullptr, effects, options.effect_options, result.report);
+        result.project.comps.push_back(std::move(comp));
+        return result;
     }
 
-    CompState comp;
-    comp.name = "Comp 1";
-    if (const auto* comp_node = find_first_recursive(document.root, {"Comp", "comp"}); comp_node != nullptr) {
-        if (const auto name = attribute_value(*comp_node, {"name"}); name.has_value() && !name->empty()) {
-            comp.name = *name;
-        }
-        if (const auto width = positive_dimension(*comp_node, "width"); width.has_value()) {
-            comp.width = *width;
-        } else {
-            result.report.warnings.push_back("Composition width missing or invalid; using 1920.");
-        }
-        if (const auto height = positive_dimension(*comp_node, "height"); height.has_value()) {
-            comp.height = *height;
-        } else {
-            result.report.warnings.push_back("Composition height missing or invalid; using 1080.");
-        }
-        if (const auto frame_rate = frame_rate_from_node(*comp_node); frame_rate.has_value()) {
-            comp.frame_rate = *frame_rate;
-        } else {
-            result.report.warnings.push_back("Composition frame rate missing or invalid; using 24 fps.");
-        }
-    } else {
-        result.report.warnings.push_back("No composition metadata found; created a default 1920x1080 24 fps comp.");
+    result.report.warnings.push_back(
+        "XML import is limited to explicit composition and layer metadata and effect elements.");
+    if (comps.empty()) {
+        comps.push_back(nullptr);
     }
-
-    LayerState layer;
-    layer.name = "Imported Effects";
-    layer.kind = LayerKind::Adjustment;
-    if (const auto* layer_node = find_first_recursive(document.root, {"Layr", "layer"}); layer_node != nullptr) {
-        if (const auto name = attribute_value(*layer_node, {"name"}); name.has_value() && !name->empty()) {
-            layer.name = *name;
+    for (const auto* comp_node : comps) {
+        auto comp = make_comp(comp_node, result.report);
+        const auto& scope = comp_node ? *comp_node : document.root;
+        std::vector<const AepNode*> layers;
+        if (is_layer(scope)) {
+            layers.push_back(&scope);
         }
-    }
-    comp.layers.push_back(std::move(layer));
-    const EntityId layer_id = comp.layers.front().id;
-    result.project.comps.push_back(std::move(comp));
+        collect_layers(scope, layers);
 
-    std::vector<std::string> effect_names;
-    collect_effect_names(document.root, document.format, effect_names);
-    std::vector<EffectInstance> raw_effects;
-    raw_effects.reserve(effect_names.size());
-    for (auto& name : effect_names) {
-        EffectInstance effect;
-        effect.match_name = std::move(name);
-        raw_effects.push_back(std::move(effect));
+        std::vector<EffectInstance> comp_effects;
+        if (!is_layer(scope)) {
+            collect_effects(scope, document.format, comp_effects);
+        }
+        for (const auto* layer_node : layers) {
+            std::vector<EffectInstance> layer_effects;
+            collect_effects(*layer_node, document.format, layer_effects);
+            // Legacy XML fixtures place a sole layer's effects alongside it.
+            if (layers.size() == 1 && layer_effects.empty()) {
+                layer_effects.swap(comp_effects);
+            }
+            add_layer(comp, layer_node, layer_effects, options.effect_options, result.report);
+        }
+        if (layers.empty() || !comp_effects.empty()) {
+            add_layer(comp, nullptr, comp_effects, options.effect_options, result.report);
+        }
+        result.project.comps.push_back(std::move(comp));
     }
-
-    ImportReport translated_report = translate_effects(
-        result.project,
-        layer_id,
-        raw_effects,
-        options.effect_options);
-    translated_report.warnings.insert(
-        translated_report.warnings.end(),
-        result.report.warnings.begin(),
-        result.report.warnings.end());
-    result.report = std::move(translated_report);
     return result;
 }
 

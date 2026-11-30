@@ -8,7 +8,9 @@
 #include "lunar/gpu/texture_pool.hpp"
 
 #include <filesystem>
+#include <cstdlib>
 #include <memory>
+#include <string_view>
 #include <stdexcept>
 
 namespace {
@@ -27,7 +29,11 @@ struct GpuContext {
     try {
         context->device = GpuDevice::create_headless();
     } catch (const std::exception&) {
-        return nullptr;
+        const char* allow_skip = std::getenv("LUNAR_ALLOW_GPU_SKIP");
+        if (allow_skip != nullptr && std::string_view(allow_skip) == "1") {
+            return nullptr;
+        }
+        throw;
     }
     context->pool = std::make_unique<TexturePool>(
         context->device->device(),

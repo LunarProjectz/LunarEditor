@@ -1,0 +1,211 @@
+# LunarEditor Audit Report — M5.1 Checkpoint (`e9c4ab3`)
+
+- **Branch / Commit**: `overnight/lunar-build` @ `e9c4ab3`
+- **Audit Scope**: Committed `libs/` (`lunar_core`, `lunar_gpu`, `lunar_io_aep`), `apps/lunar_studio/`, supporting `shaders/` and `apps/lunar_cli/` golden runner, and associated unit/golden/smoke tests under `tests/` and `apps/lunar_studio/`.
+- **Reference Specifications**: `TASKS.md`, `AGENT.md` *(note: singular `AGENT.md` exists at repo root; no `AGENTS.md` exists on disk)*, `docs/SPEC_CORE_DATA.md`, `docs/SPEC_RENDER_GRAPH.md`, `docs/SPEC_EFFECTS_AND_AEP.md`, `docs/SPEC_UI_AND_PLUGINS.md`, and implementation/research notes (`docs/RENDER_GRAPH_IMPLEMENTATION.md`, `docs/SHADERS_IMPLEMENTATION.md`, `docs/FX_PIXEL_OPS.md`, `docs/COMPUTE_EFFECTS.md`, `docs/GOLDEN_FRAME_RUNNER.md`, `docs/RESEARCH_NOTES.md`).
+- **Focus Areas**: Mocked-out / hollow tests, hollow stubs in completed milestones, architecture boundary leaks, and runtime/correctness defects — explicitly separated from documented future scope (M5.2–M8.4) and documented clean-room approximations.
+
+## Summary of Findings
+
+| Severity | Count | Headline Findings |
+| --- | ---: | --- |
+| **Critical** | 2 | Compute FX tests/goldens only verify neutral no-op paths (`C-1`); `shaders/blend.wgsl` clips HDR linear scene-referred color to `[0, 1]` (`C-2`) |
+| **High** | 5 | Hollow M5.1 `apps/lunar_studio` shell disconnected from `lunar_core` with focus-broken stub shortcuts and hollow screenshot test (`H-1`); FX shader hot-reload leaks stale fused & compute pipelines (`H-2`); Render DAG compiler correctness bugs (`H-3`); L1 `CacheKey` bypass & single-slot `TexturePool` thrashing (`H-4`); Binary `.aep` parser misses standard RIFX `LIST` framing & importer produces inactive Adjustment layer (`H-5`) |
+| **Medium** | 3 | Packed-but-unread shader uniforms & Hue/Sat hue-wrapping bug (`M-1`); Layer world-matrix math trapped privately in `libs/lunar_gpu` instead of `libs/lunar_core` (`M-2`); Global nearest-neighbor sampling across spatial/blur/displace compute effects (`M-3`) |
+| **Low** | 4 | Deprecated `std::atomic_load/store` on `shared_ptr` (`L-1`); `TextRaster`/`ShapeVector` cache key omits `layer_id`/content hash (`L-2`); `LayerState::solo` ignored by DAG compiler (`L-3`); Compute Bind Group 0 binding index divergence (`L-4`) |
+
+---
+
+## Critical Findings
+
+### C-1. Mocked-out / No-op Compute FX Unit & Golden Tests (`M4.2`, `M4.3`)
+- **Category**: Mocked-out / Hollow Tests
+- **Evidence**:
+  - `apps/lunar_cli/golden_runner.cpp:259-360`: All 6 compute golden scenes (`compute-identity`, `drop-shadow-neutral`, `bevel-neutral`, `led-neutral`, `jpeg-neutral`, `folded-neutral`) pass zero intensity/opacity/amount/strength on a uniform 4×4 solid `(0.25, 0.25, 0.25, 1.0)` and compare against the same flat-gray `compute_identity_4.rgba` (`[64, 64, 64, 255]`, `tests/golden/generate_fixtures.py:25`).
+  - `shaders/fx/compute_effects.wgsl:309-312` (`bevel_alpha_main`), `334-337` (`stylize_led_main`), `356-359` (`stylize_jpeg_main`), `384-387` (`stylize_folded_main`): All four shaders early-return on `<= 0.0` (`textureStore(output_texture, id.xy, source); return;`). Their actual shader bodies are **never executed** by any unit or golden test.
+  - `tests/unit/gpu_render_executor_test.cpp:599-731`: The 11-effect compute loop tests neutral (zero-strength) parameters only. The sole non-neutral compute test (`tests/unit/gpu_render_executor_test.cpp:733-764`, `"Deep Glow combines blurred highlights"`) uses a flat 4×4 `(0.25, 0.25, 0.25, 1.0)` solid where any normalized blur kernel is an identity (`0.25 + 0.25 = 0.50`), meaning a completely broken blur kernel still passes.
+  - Five M4.2 compute effects (`BlurMoCurves`, `EdgeRays`, `UnsharpMask`, `TurbulentDisplace`, `RippleDissolve`) have zero golden scenes and zero non-neutral unit assertions.
+  - `apps/lunar_cli/golden_runner.cpp:104-121`: `psnr()` iterates `for (channel < 3U)` and completely ignores the alpha channel. Alpha-modifying effects (`DropShadow`, `RippleDissolve`, track mattes) cannot fail golden PSNR due to broken alpha output.
+  - `tests/unit/gpu_render_executor_test.cpp:25-39` and `tests/golden/gpu_shader_golden_test.cpp:23-38`: Both test suites catch any Dawn initialization failure and silently `SKIP(...)`, allowing GPU test targets to report green without executing a single shader if the headless Dawn adapter fails (whereas `lunar_cli --run-golden-tests` hard-fails).
+- **Impact**: M4.2 and M4.3 compute effects are marked complete in `TASKS.md`, yet major shader logic paths (blur taps, bevel normals, LED dot rasterization, JPEG DCT/block damage, folded paper creases, displacement, alpha compositing) have zero behavioral verification.
+- **Concrete Fix**:
+  1. In `tests/golden/generate_fixtures.py` and `apps/lunar_cli/golden_runner.cpp`, add spatially varying non-zero-parameter fixtures (e.g., 16×16/32×32 high-contrast shapes with transparent borders, checkerboards, and HDR spots) generated by a deterministic CPU reference implementation for all 11 M4.2/M4.3 compute effects, replacing or augmenting the neutral-only scenes.
+  2. Update `psnr()` in `apps/lunar_cli/golden_runner.cpp:104-121` to evaluate all 4 RGBA channels (or compute and gate both RGB PSNR and Alpha PSNR / max-abs-error).
+  3. In `tests/unit/gpu_render_executor_test.cpp`, add non-neutral spatial tests for every compute effect verifying directional/spatial output (e.g., `DeepGlow` halo bleeding into adjacent black pixels, `DropShadow` offset alpha+color on a masked square, `UnsharpMask` edge overshoot, `TurbulentDisplace`/`RippleDissolve` coordinate shift, `StylizeLED`/`StylizeJPEG`/`StylizeFolded`/`BevelAlpha` pixel deltas).
+  4. Gate `SKIP(...)` on an explicit opt-in env var (e.g., `LUNAR_ALLOW_GPU_SKIP=1`) so CI/local GPU failures surface as test failures rather than silent skips.
+
+---
+
+### C-2. Unconditional HDR Clamping in `shaders/blend.wgsl` Violates Linear Scene-Referred Invariant
+- **Category**: Runtime / Correctness Defect (Spec Invariant Violation)
+- **Evidence**:
+  - `AGENT.md` §3 Invariant 2 & `docs/SPEC_RENDER_GRAPH.md` §1: *"All internal render targets are 16-bit half-float (`RGBA16Float`) or 32-bit float (`RGBA32Float`) in linear ACEScg / linear sRGB. sRGB/Rec.709 transfer functions are applied ONLY in the final `OCIODisplayNode`."*
+  - `shaders/blend.wgsl:34-36`:
+    ```wgsl
+    fn blend_color(backdrop: vec3<f32>, layer: vec3<f32>, mode: u32) -> vec3<f32> {
+        let cb = saturate3(backdrop);
+        let cs = saturate3(layer);
+    ```
+  - `shaders/blend.wgsl:161-165`: Every `CompositeBlend` pass funnels through `blend_color()`, unconditionally clamping both backdrop and foreground RGB to `[0.0, 1.0]` before even `Normal` (case `0u`), `Multiply`, `LinearDodge` (Add), `Darken`, `Lighten`, and `Difference`.
+  - **Why missed by tests**: `tests/unit/gpu_render_executor_test.cpp:766-812` only tests blend modes with SDR inputs in `[0.2, 0.75]`.
+- **Impact**: Any scene-referred HDR luminance `> 1.0` (e.g., ACEScg speculars, `DeepGlow` bloom, `Exposure` / `Levels` boosts) is destructively clipped to `1.0` on the very first `CompositeBlend` node before reaching downstream effects or `OCIODisplay`.
+- **Concrete Fix**:
+  1. Remove the top-level `saturate3(backdrop)` / `saturate3(layer)` calls in `shaders/blend.wgsl:34-36`.
+  2. Operate unclamped in linear float for HDR-well-defined modes (`Normal`, `Multiply`, `LinearDodge`, `Darken`, `Lighten`, `Difference`, `Subtract`), and apply per-mode clamping/guards only where the mathematical formula requires `[0, 1]` bounds or would divide by zero (`Screen`, `Overlay`, `SoftLight`, `HardLight`, `ColorDodge`, `ColorBurn`, `Exclusion`), documenting the HDR behavior in `docs/SHADERS_IMPLEMENTATION.md`.
+  3. Add an HDR blend roundtrip unit test in `tests/unit/gpu_render_executor_test.cpp` verifying that a layer with RGB `(2.5, 1.5, 0.5)` blended via `Normal` and `LinearDodge` preserves values `> 1.0` in `RGBA16Float`/`RGBA32Float` targets until `OCIODisplay`.
+
+---
+
+## High Findings
+
+### H-1. Hollow M5.1 `apps/lunar_studio` Shell: Disconnected from `lunar_core`, Focus-Broken Stub Shortcuts, and Non-Behavioral Smoke Test
+- **Category**: Hollow Stub + Architecture Boundary Violation + Hollow Test
+- **Evidence**:
+  - `apps/lunar_studio/CMakeLists.txt:1-8`: Links only `Qt6::Widgets`; does **not** link `lunar_core`. Violates `AGENT.md` §2 (*"All edits execute via `lunar::CommandStack` on `lunar_core` and publish immutable `std::shared_ptr<const CompState>` snapshots"*) and §4 (*"Do not leave placeholder stubs in completed milestones"*).
+  - `apps/lunar_studio/workspace/workspace.cpp:63-152`: `projectPanel()`, `controlsPanel()`, and `effectsPanel()` populate hardcoded static demo strings (`Penumbra`, `Eclipse Rig`, `Deep Glow`, and a static list of 13 effect names) with zero connection to `lunar::ProjectDocument`, `CompState`, or `shaders/fx/*.meta.json`.
+  - `apps/lunar_studio/workspace/workspace.cpp:161-202`: All 14 AE shortcuts (`P`, `S`, `R`, `T`, `A`, `U`, `UU`, `M`, `E`, `F9`, `Space`, `B`, `N`, `Ctrl+Shift+D`, `Ctrl+Shift+C`) are hollow stubs displaying `"Available in a later editing milestone"` (lines `194`, `199`).
+  - **Focus bug in shortcut binding**: `workspace.cpp:179-182, 242` creates shortcuts with `Qt::WidgetWithChildrenShortcut` attached exclusively to `viewer->widget()` and `timeline->widget()`, whereas `makeWorkspace()` calls `window->setFocus()` at line `209`. Consequently, none of the AE shortcuts fire at launch or when Project, Effect Controls, or Effects & Presets docks hold focus.
+  - `apps/lunar_studio/widgets/timeline.cpp:28-119`: Hardcodes a `DemoLayer` array and `int currentFrame = 68` (`00:00:02:20`) instead of reading `lunar::TimeTicks` and `CompState` from `lunar_core`.
+  - `apps/lunar_studio/studio_screenshot_check.cmake:1-38` & `apps/lunar_studio/main.cpp:36`: The sole automated test for `lunar_studio` checks exit status, PNG magic bytes, and `1600×1000` dimensions — immediately after `main.cpp:36` unconditionally forces `capture.scaled(window->size(), ...)`. It does not verify non-blank content, dock presence, state binding, or shortcut dispatch.
+- **Distinction from Future Scope**: Native Dawn swapchain `ViewportWidget` is **M5.2**, custom 120fps interactive Timeline + Graph Editor is **M5.3**, and `.meta.json`-driven Effect Controls + `Ctrl+Space` FX Console is **M5.4**. The M5.1 defect is that the shell itself is a disconnected static mockup rather than a `lunar_core`-backed Qt6 workspace shell, with broken shortcut scoping and an unfalsifiable smoke test.
+- **Concrete Fix**:
+  1. Link `lunar_studio` to `lunar_core` in `apps/lunar_studio/CMakeLists.txt`.
+  2. Own a `lunar::ProjectDocument` in the workspace shell initialized with a real `lunar::ProjectState` / `CompState` (using `lunar::TimeTicks` instead of raw frame ints), and populate Project, Timeline, Viewer header, and Effect Controls from `document.snapshot()`.
+  3. Bind workspace shortcuts at `Qt::WindowShortcut` scope (with an event filter / focus guard so single-key shortcuts do not hijack `QLineEdit`/`QTextEdit`/`QAbstractSpinBox` input) and route workspace-level commands (e.g., layer solo/visibility/work-area/playhead/property-filter toggles and Undo/Redo) through `CommandStack` or real panel state slots rather than static status-bar stubs.
+  4. Add QtTest/Catch2 tests for `lunar_studio` verifying `ProjectDocument` snapshot synchronization, dock layout/persistence, and shortcut execution, and remove the masking `capture.scaled(...)` check or verify actual rendered pixel variance in `studio_screenshot_check.cmake`.
+
+---
+
+### H-2. FX Shader Hot-Reload Leaves Stale Fused & Compute Pipelines
+- **Category**: Runtime / Correctness Defect
+- **Evidence**:
+  - `libs/lunar_gpu/src/render_executor.cpp:1920-1937` (`RenderExecutor::reload_shaders()`): Iterates all 7 loaded `ShaderModule`s (which include `fx/fused_pixel_ops.wgsl` and `fx/compute_effects.wgsl`), reloads modified WGSL files, and clears `impl_->pipelines` (the 5 M3.3 render pipelines) when any shader changes — but **never releases or clears** `impl_->fused_pipelines` (`render_executor.cpp:314`) or `impl_->compute_pipelines` (`render_executor.cpp:318`).
+- **Impact**: `reload_shaders()` returns `true` after editing any M4.1 fused pixel shader or M4.2/M4.3 compute shader, but subsequent renders silently keep executing the stale pre-reload `WGPURenderPipeline` / `WGPUComputePipeline` objects until process restart.
+- **Concrete Fix**:
+  1. In `RenderExecutor::reload_shaders()` (`libs/lunar_gpu/src/render_executor.cpp:1920-1937`), release and null-out every entry in `impl_->fused_pipelines` and `impl_->compute_pipelines` (or invalidate per reloaded `ShaderModule` index) alongside `impl_->pipelines`.
+  2. Add a regression test in `tests/unit/gpu_render_executor_test.cpp` that mutates a temporary copy of `fx/fused_pixel_ops.wgsl` or `fx/compute_effects.wgsl`, calls `reload_shaders()`, and asserts the rendered pixel output changes accordingly.
+
+---
+
+### H-3. Render DAG Compiler Correctness Defects (`libs/lunar_gpu/src/render_graph_compiler.cpp`)
+- **Category**: Runtime / Correctness Defect
+- **Evidence**:
+  1. **Pure 3D layer runs are silently dropped** (`render_graph_compiler.cpp:249-260`, `325-336`): In the compilation loop, `if (is_non_rendering(layer)) continue;` runs **before** `if (run_of_[index] != kInvalidIndex)`. Because `is_non_rendering()` returns `true` for `Camera3D`, `Light3D`, `Mesh3D`, and `ParticleSystem3D` (lines `325-336`), a composition containing only 3D layer kinds (with no 2D `three_d = true` layer in the same run) skips every layer in the run and never invokes `on_3d_run()` to emit a `Scene3DPBR` node.
+  2. **Masked Adjustment layer at 100% Normal opacity erases backdrop outside mask** (`render_graph_compiler.cpp:1143-1178`): `apply_adjustment()` runs the effect chain, applies `add_mask_node(adjusted, layer)` (which zeros pixels outside the mask), and then at lines `1166-1168` executes:
+     ```cpp
+     if (opacity >= 1.0 - kOpacityEpsilon && layer.blend == BlendMode::Normal) {
+         return adjusted;
+     }
+     ```
+     Because `adjusted` is returned directly instead of composited over `accumulator`, any masked Adjustment layer at full opacity wipes out the unmasked background to transparent black.
+  3. **Negative mask expansion (choke) clamped to `0.0`** (`render_graph_compiler.cpp:745-747`): `value.expansion = std::max(0.0, ...)` strips negative expansion values even though `shaders/mask_raster.wgsl:109` (`adjusted = signed_distance - mask.expansion`) and `libs/lunar_gpu/src/render_executor.cpp:1443` (`std::abs(path.expansion)`) are explicitly written for signed expansion (positive grow / negative choke).
+  4. **`dag.time_jitter` ignores `layer.effects_enabled`** (`render_graph_compiler.cpp:440-446`): `layer_source_time()` iterates `layer.effects` and checks `effect.enabled`, but never checks the layer-level `layer.effects_enabled` toggle, so disabling effects on a layer still jitters its source time.
+- **Impact**: Incorrect visual output or completely missing 3D passes in standard AE compositing workflows (pure-3D scenes, masked adjustment layers, choked masks, bypassed layer FX).
+- **Concrete Fix**:
+  1. Move `if (run_of_[index] != kInvalidIndex)` ahead of `if (is_non_rendering(layer)) continue;` in `render_graph_compiler.cpp:249-260` so 3D runs emit `Scene3DPBR` even when composed solely of `Mesh3D`/`Camera3D`/`Light3D`/`ParticleSystem3D`.
+  2. Guard the fast-return in `apply_adjustment()` (`render_graph_compiler.cpp:1166`) with `&& layer.masks.empty()` (and no active track matte), forcing masked adjustment layers to composite `adjusted` over `accumulator`.
+  3. Remove `std::max(0.0, ...)` on `value.expansion` at `render_graph_compiler.cpp:745-747` (clamp only to a sane symmetric range or leave signed float).
+  4. Gate the `dag.time_jitter` loop in `layer_source_time()` (`render_graph_compiler.cpp:440-446`) on `if (layer.effects_enabled && comp_.frame_rate.is_valid())`.
+  5. Add dedicated unit tests in `tests/unit/gpu_render_graph_test.cpp` and `tests/unit/gpu_render_executor_test.cpp` covering all four cases.
+
+---
+
+### H-4. L1 `CacheKey` Bypass & Single-Slot `TexturePool` Thrashing (`SPEC_RENDER_GRAPH.md` §3)
+- **Category**: Hollow Stub / Performance Architecture Defect
+- **Evidence**:
+  - `libs/lunar_gpu/src/render_executor.cpp:1564-1750`: `RenderExecutor::Impl::execute()` never consults `node.cache_key` (computed in `render_graph_compiler.cpp`). Every reachable node is re-dispatched on every frame, and all intermediate targets are released at the end of `execute()`.
+  - `libs/lunar_gpu/src/texture_pool.cpp:101, 148-156`: `PoolState::index` is a 1-to-1 `std::unordered_map<TextureKey, List::iterator>`. When a second texture matching an already-cached `(width, height, format, usage)` is released (`release()`), `index.contains(key)` evaluates true and `wgpuTextureRelease(texture)` immediately destroys it. Because any multi-layer graph holds multiple comp-sized intermediate textures concurrently, the pool retains at most **one** texture per descriptor and destroys/reallocates the rest every frame.
+  - Companion accounting/UB bugs in `libs/lunar_gpu/src/texture_pool.cpp`:
+    - Line `75`: `desc.width >> level` has no guard against `level >= 32` (undefined behavior if `mip_level_count > 32`).
+    - Lines `114-121`: `destroy_cached()` erases from `lru` without decrementing `stats.cached` (currently masked only because `stats()` overwrites `cached = lru.size()`, while `acquire()` decrements `stats.cached`).
+- **Impact**: Defeats the M3.2/M3.3 `TexturePool` reuse goal and the `SPEC_RENDER_GRAPH.md` §3 L1 VRAM `CacheKey` deduplication contract, causing per-frame GPU allocation thrashing and full-graph re-evaluation on static subtrees.
+- **Concrete Fix**:
+  1. Replace `PoolState::index` with `std::unordered_multimap<TextureKey, List::iterator, TextureKeyHash>` (or `unordered_map<TextureKey, std::vector<List::iterator>>`) so multiple same-sized textures remain pooled up to `budget_bytes`.
+  2. Cap `mip_level_count` to `<= 31` (or `<= floor(log2(max(w, h))) + 1`) before shifting at `texture_pool.cpp:75`, and maintain `stats.cached` consistently inside `destroy_cached()`.
+  3. Add a `CacheKey`-indexed L1 texture cache map inside `RenderExecutor` (bounded by `TexturePool` / LRU eviction) so unchanged nodes return their cached `WGPUTexture` without re-dispatching GPU passes.
+  4. Add unit tests in `tests/unit/gpu_texture_pool_test.cpp` (acquiring/releasing N same-sized textures and asserting N cache hits) and `tests/unit/gpu_render_executor_test.cpp` (re-rendering identical `RenderGraph` and asserting zero re-executions / cache hits).
+
+---
+
+### H-5. Binary `.aep` Parser Misses Standard RIFX `LIST` Framing & Importer Produces Always-Culled Layer
+- **Category**: Runtime / Correctness Defect + Self-Matching Synthetic Test
+- **Evidence** *(explicitly separated from REA-blocked AE semantic chunk layouts documented in `docs/RESEARCH_NOTES.md`)*:
+  - `libs/lunar_io_aep/src/aep_parser.cpp:41-45, 86-93`: `is_container_chunk()` only descends into bare FourCCs (`Fold`, `Item`, `Comp`, `Layr`, `tdgp`, `eflp`). It does **not** recognize standard RIFF/RIFX `LIST` chunks (`'LIST'` + 4-byte length + 4-byte list-type FourCC). Real Adobe `.aep` RIFX files wrap containers (`Fold`, `Item`, `Comp`, `Layr`, `tdgp`, `eflp`, `parT`, etc.) inside `LIST` chunks; consequently, `parse_aep_binary()` treats real AE container chunks as opaque leaf blobs and fails to traverse even to `pjef` matchName chunks.
+  - `tests/fixtures/generate_synthetic_aep.py` & `tests/unit/aep_parser_test.cpp`: Generate and test a custom non-`LIST` RIFX layout matching the parser's own assumption, masking the incompatibility with real RIFX structure.
+  - `libs/lunar_io_aep/src/importer.cpp:208-235`: `import_aep_file()` creates a single hardcoded `LayerKind::Adjustment` layer with default `in_point = 0`, `out_point = 0`. Because `libs/lunar_gpu/src/render_graph_compiler.cpp:321` tests `in_point <= time_ && time_ < out_point`, the imported layer is **culled on every frame** (including frame 0) if rendered via `lunar_cli --render-frame`. In `.aepx` XML imports, `find_first_recursive` also reads only the first `<comp>`/`<layer>` and collapses all `<effect>` nodes across the entire file onto that single inactive layer.
+- **Impact**: Real `.aep` files fail structural traversal even for already-known RIFX container framing, and imported `.aep`/`.aepx` projects render blank because the synthesized layer has zero duration.
+- **Concrete Fix**:
+  1. In `libs/lunar_io_aep/src/aep_parser.cpp:86-93`, handle FourCC `"LIST"` (when payload size `>= 4`): read the 4-byte `list_type`, record it on `AepChunkNode` (e.g., `list_type` or `fourcc = list_type`), and recursively parse child chunks starting at `payload_offset + 4`. Keep bare container support only if needed for legacy fixtures, and update `tests/fixtures/generate_synthetic_aep.py` + `tests/unit/aep_parser_test.cpp` to test standard RIFX `LIST` framing.
+  2. In `libs/lunar_io_aep/src/importer.cpp:208-235`, assign a valid non-zero default comp duration and layer `out_point` (using parsed comp duration when available, or e.g. `10 * kTicksPerSecond` fallback) so imported layers are active at frame 0, and iterate all `<comp>` and `<layer>` elements in `.aepx` XML rather than collapsing everything via `find_first_recursive`.
+  3. Add an end-to-end test compiling an imported `.aepx`/`.aep` `ProjectState` with `RenderGraphCompiler` at frame 0 and asserting non-zero active layer nodes.
+
+---
+
+## Medium Findings
+
+### M-1. Packed-but-Unread Shader Uniforms & Hue/Saturation Hue-Wrapping Defect (`M4.1`–`M4.3`)
+- **Category**: Runtime / Correctness Defect
+- **Evidence**:
+  - `shaders/fx/fused_pixel_ops.wgsl:185-190` vs `libs/lunar_gpu/src/render_executor.cpp:890` & `shaders/fx/brightness_contrast.meta.json`: `use_legacy` (uniform slot 2) is packed on the CPU and exposed in metadata, but never read in WGSL (only one transfer formula exists).
+  - `shaders/fx/compute_effects.wgsl:106-135` vs `libs/lunar_gpu/src/render_executor.cpp:1122` & `shaders/fx/deep_glow.meta.json`: `aspect` (`values[2].x`) and `falloff` (`values[2].y`) are packed on the CPU but completely unused by `deep_glow_main`.
+  - `shaders/fx/compute_effects.wgsl:347-370` vs `libs/lunar_gpu/src/render_executor.cpp:1216-1221` & `shaders/fx/stylize_jpeg.meta.json`: `chroma_subsample` (`values[0].z`) is packed on the CPU but never read by `stylize_jpeg_main`. Additionally, setting `block_drop > 0` while `amount == 0` has no effect because line `368` computes `mix(source.rgb, damaged, amount)` and line `356` early-returns on `amount <= 0.0`.
+  - `shaders/fx/fused_pixel_ops.wgsl:209-217` (`KIND_HUE_SAT`): Adds `master_hue` without wrapping `hsl.x` into `[0, 360)` before calling `hue_weight(hsl.x, centers[range])`, and mutates `hsl.x` inside the 6-range loop — causing subsequent range weight evaluations to read shifted/out-of-range hue angles whenever `master_hue` or earlier ranges shift `hsl.x`.
+- **Impact**: Metadata-declared parameters silently do nothing in GPU shaders, and Hue/Saturation per-channel ranges misfire when combined with master hue rotation.
+
+### M-2. Architecture Boundary Leak: Layer World-Matrix Math Lives Privately in `libs/lunar_gpu` Instead of `libs/lunar_core`
+- **Category**: Architecture Boundary Leak
+- **Evidence**:
+  - `docs/SPEC_CORE_DATA.md` §4 specifies `glm::dmat4` world-matrix evaluation (`WorldMatrix = ParentWorld * Translate(Position) * OrientationQuat * RotZ * RotY * RotX * Scale * Translate(-AnchorPoint)`) as part of `libs/lunar_core`.
+  - Currently, `local_matrix()` and `world_matrix()` exist only in an anonymous namespace inside `libs/lunar_gpu/src/render_graph_compiler.cpp:962-1055`.
+- **Impact**: `apps/lunar_studio` (viewport gizmos, hit-testing, spatial bounds, motion paths in M5.2/M5.3) and `libs/lunar_expr` (`toComp`/`toWorld` in M6.3) cannot evaluate layer transforms without either violating the dependency DAG (linking `lunar_gpu` for CPU math) or duplicating AE transform-order logic.
+- **Recommended Fix**: Extract `evaluate_local_matrix()` / `evaluate_world_matrix()` (with parent-chain cycle detection) into a public `libs/lunar_core/include/lunar/core/transform_eval.hpp` API and consume it from `RenderGraphCompiler`.
+
+### M-3. Global Nearest-Neighbor Sampling Across Spatial / Blur / Displace Compute Effects
+- **Category**: Rendering Quality / Correctness Defect
+- **Evidence**:
+  - `libs/lunar_gpu/src/render_executor.cpp:443, 1877-1879`: `RenderExecutor` creates a single `WGPUFilterMode_Nearest` sampler (`WGPUSamplerBindingType_NonFiltering`) used by all render and compute passes.
+  - While `docs/SHADERS_IMPLEMENTATION.md` documents nearest-neighbor for `transform.wgsl` until `Float32Filterable` is requested for `RGBA32Float`, `RGBA16Float` (the required compute format and default interactive format) is filterable in core WebGPU without `Float32Filterable`.
+- **Impact**: Nearest-neighbor sampling produces severe aliasing/stair-stepping in `TurbulentDisplace`, `RippleDissolve`, `BlurMoCurves`, `DropShadow`, `DeepGlow`, and `MotionTile`.
+
+---
+
+## Low / Informational Findings
+
+- **L-1. Deprecated `std::atomic_load` / `std::atomic_store` on `std::shared_ptr`** (`libs/lunar_core/src/document.cpp:64, 75`): Uses C++20-deprecated free functions (typically mutex-bucketed rather than lock-free). Acceptable as a pragmatic libc++ compatibility shim if `std::atomic<std::shared_ptr<T>>` is unavailable on the target macOS SDK, but worth tracking against the lock-free snapshot goal in `AGENT.md` §3.4.
+- **L-2. Incomplete `CacheKey` for `TextRaster` / `ShapeVector` nodes** (`libs/lunar_gpu/src/render_graph_compiler.cpp:489-491`): Hashes only `source_time` (omitting `layer_id` and text/shape payload hash). Non-breaking today while text/shape rasterization is deferred, but will cause cross-layer cache collisions once M5/vector rasterization and L1 cache lookup are enabled.
+- **L-3. `LayerState::solo` ignored during DAG compilation** (`libs/lunar_core/include/lunar/core/scene.hpp:132` vs `libs/lunar_gpu/src/render_graph_compiler.cpp`): `LayerState` stores `bool solo = false`, but `RenderGraphCompiler` never filters layers when one or more layers have `solo == true`.
+- **L-4. Compute Bind Group 0 layout divergence from `SPEC_EFFECTS_AND_AEP.md` §3** (`shaders/fx/compute_effects.wgsl:11-12` vs `docs/SPEC_EFFECTS_AND_AEP.md` §3): Places `secondary_texture` at `@binding(2)` and `output_texture` at `@binding(3)` rather than `@binding(2) output_tex` with optional Bind Group 2. Explicitly noted in `docs/COMPUTE_EFFECTS.md`, so filed as Low/Informational (spec vs implementation doc reconciliation).
+
+---
+
+## Architecture Boundary Compliance Matrix (`AGENT.md` §2)
+
+Checked all `#include` directives and CMake link targets across `libs/` and `apps/lunar_studio/`:
+
+| Module | Required Boundary (`AGENT.md` §2) | Actual State at `e9c4ab3` | Status |
+| --- | --- | --- | --- |
+| `libs/lunar_core` | Pure C++23, zero UI/GPU/FFmpeg/ONNX deps | Clean: only STL, `glm`, `nlohmann::json`, `blake3`. Zero Qt/Dawn/OS GUI headers. | **Pass** *(missing public world-matrix helper — see `M-2`)* |
+| `libs/lunar_gpu` | Dawn WebGPU / WGSL only; no raw Metal/D3D12/Vulkan/Qt | Clean: depends on `lunar_core`, `dawn::webgpu_dawn`, `nlohmann::json`. Zero Qt/Metal/Win32 headers. | **Pass** *(holds private transform math — see `M-2`)* |
+| `libs/lunar_io_aep` | Pure C++ importer producing `lunar_core` state | Clean: depends on `lunar_core`, `pugixml`, `nlohmann::json`. | **Pass** *(functional defects in `H-5`)* |
+| `apps/lunar_studio` | Qt6 UI talking to `lunar_core` via `CommandStack` & `CompState` snapshots; no direct GPU/plugin calls | Zero direct Dawn/GPU or `dlopen` calls, **but** does not link `lunar_core` at all and renders hardcoded demo widgets. | **Fail** *(see `H-1`)* |
+| `libs/lunar_media`, `lunar_expr`, `lunar_3d`, `lunar_ml`, `lunar_plugin_host`, `apps/lunar_plugin_worker` | Future milestones (M6–M8) | Not yet created. | **N/A (Future Scope)** |
+
+---
+
+## Documented Future Scope & Clean-Room Boundaries (Not Filed as Defects)
+
+The following items are explicitly deferred in `TASKS.md` or documented as intentional clean-room approximations in `docs/`, and are **not** counted as defects at commit `e9c4ab3`:
+
+1. **M5.2–M5.4 UI Milestones**:
+   - Native Dawn swapchain `ViewportWidget` (`CAMetalLayer` / `HWND`) and non-readback render path (CPU readback in `RenderExecutor` is explicitly scoped to headless CLI/golden tests per `AGENT.md` §3.3).
+   - Custom 120fps interactive Timeline widget, Value/Speed Graph Editor, and Flow preset browser (M5.3).
+   - `Ctrl+Space` FX Console and `.meta.json`-driven Effect Controls inspector (M5.4).
+   - Right-dock panels tied to future subsystems (`3D Scene / Modifiers`, `Audio / Preview`, `Character / Align`) and Active Camera/Grid viewport overlays (`docs/SPEC_UI_AND_PLUGINS.md`).
+2. **M6–M8 Milestones**:
+   - `libs/lunar_media` (FFmpeg/VideoToolbox/NVDEC + EXR export, M6.1–M6.2) and `libs/lunar_expr` (`quickjs-ng`, M6.3). Note: `StubContext` in `tests/unit/core_expression_test.cpp` is a legitimate unit test double for `lunar::core::ExprEvalContext` (M1.2), not a mocked-out M6.3 test.
+   - `libs/lunar_3d` (`Scene3DPBRNode`, `cgltf`, GPU compute modifiers, GPU particle systems, M7.1–M7.3).
+   - `libs/lunar_ml` (ONNX Runtime, M8.1), `libs/lunar_plugin_host` / `apps/lunar_plugin_worker` (OFX/WebGPU sandbox, M8.2), L2 NVMe disk cache and two-queue scheduler (M8.3–M8.4).
+3. **Documented Clean-Room Approximations (`docs/SHADERS_IMPLEMENTATION.md`, `docs/FX_PIXEL_OPS.md`, `docs/COMPUTE_EFFECTS.md`, `docs/RESEARCH_NOTES.md`)**:
+   - Fixed Bradford ACEScg → linear sRGB matrix + sRGB OETF in `display.wgsl` (pre-OpenColorIO).
+   - 9-tap separable blur for `DeepGlow` rather than full dual-Kawase mip chain; value-noise FBM for `TurbulentDisplace`; single-input `RippleDissolve`; `RGBA16Float`-only compute storage textures.
+   - Unverified proprietary AE Speed Graph math and undocumented binary `.aep` semantic chunk payloads where Hopper REA was blocked (`docs/RESEARCH_NOTES.md`). *(Only standard RIFX `LIST` container framing and zero-duration layer synthesis are filed in `H-5`.)*

@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 
 #include "lunar/io_aep/aep_ast.hpp"
 
@@ -58,33 +59,46 @@ void append_chunk(Bytes& bytes, std::string_view fourcc, const Bytes& payload) {
     return result;
 }
 
-[[nodiscard]] Bytes with_eflp_and_folder() {
+void append_list(Bytes& bytes, std::string_view type, const Bytes& children) {
+    Bytes list = payload(type);
+    list.insert(list.end(), children.begin(), children.end());
+    append_chunk(bytes, "LIST", list);
+}
+
+[[nodiscard]] Bytes with_eflp_and_folder(bool legacy = false) {
+    const auto append_container = legacy ? append_chunk : append_list;
     Bytes effects;
     append_chunk(effects, "pjef", payload("ADBE Test Effect"));
     append_chunk(effects, "pjef", payload("S_Test"));
 
     Bytes property;
-    append_chunk(property, "tdmn", payload("property"));
+    if (legacy) {
+        append_chunk(property, "tdmn", payload("property"));
+    } else {
+        Bytes parameters;
+        append_chunk(parameters, "tdmn", payload("property"));
+        append_list(property, "parT", parameters);
+    }
     Bytes layer;
-    append_chunk(layer, "tdgp", property);
+    append_container(layer, "tdgp", property);
     append_chunk(layer, "pard", Bytes{0, 1, 2, 3, 4});
     append_chunk(layer, "ldat", payload("layer-data"));
     append_chunk(layer, "lhd3", payload("header"));
     append_chunk(layer, "cdat", payload("comments"));
     Bytes comp;
-    append_chunk(comp, "Layr", layer);
+    append_container(comp, "Layr", layer);
     Bytes item;
-    append_chunk(item, "Comp", comp);
+    append_container(item, "Comp", comp);
     Bytes folder;
-    append_chunk(folder, "Item", item);
+    append_container(folder, "Item", item);
 
     Bytes result;
     append_fourcc(result, "RIFX");
     Bytes form;
     append_fourcc(form, "Egg!");
     append_chunk(form, "head", payload("version"));
-    append_chunk(form, "eflp", effects);
-    append_chunk(form, "Fold", folder);
+    append_container(form, "eflp", effects);
+    append_container(form, "Fold", folder);
     append_u32(result, static_cast<std::uint32_t>(form.size()));
     result.insert(result.end(), form.begin(), form.end());
     return result;
@@ -108,7 +122,10 @@ TEST_CASE("RIFX parses the Egg form and named top-level chunks", "[aep][binary]"
 }
 
 TEST_CASE("RIFX parses nested containers and preserves raw payloads", "[aep][binary]") {
-    const AepDocument document = lunar::io_aep::parse_aep_binary(with_eflp_and_folder());
+    bool legacy = false;
+    SECTION("standard LIST framing") {}
+    SECTION("legacy bare containers") { legacy = true; }
+    const AepDocument document = lunar::io_aep::parse_aep_binary(with_eflp_and_folder(legacy));
     const auto& root = document.root;
 
     const auto* effects = lunar::io_aep::find_child(root, "eflp");
@@ -126,7 +143,9 @@ TEST_CASE("RIFX parses nested containers and preserves raw payloads", "[aep][bin
     REQUIRE(layer != nullptr);
     const auto* group = lunar::io_aep::find_child(*layer, "tdgp");
     REQUIRE(group != nullptr);
-    const auto* property = lunar::io_aep::find_child(*group, "tdmn");
+    const auto* parameters = legacy ? group : lunar::io_aep::find_child(*group, "parT");
+    REQUIRE(parameters != nullptr);
+    const auto* property = lunar::io_aep::find_child(*parameters, "tdmn");
     REQUIRE(property != nullptr);
     REQUIRE(property->data == payload("property"));
     REQUIRE(lunar::io_aep::find_child(*layer, "pard")->data == Bytes{0, 1, 2, 3, 4});
@@ -207,16 +226,64 @@ TEST_CASE("RIFX rejects malformed nested containers", "[aep][binary]") {
     REQUIRE_THROWS_AS(lunar::io_aep::parse_aep_binary(document), AepParseError);
 }
 
+TEST_CASE("RIFX LIST checks its type and bounds before reading children", "[aep][binary]") {
+    Bytes list = payload("parT");
+    SECTION("short type") { list.pop_back(); }
+    SECTION("truncated child header") { append_fourcc(list, "tdmn"); }
+    SECTION("child payload overrun") {
+        append_fourcc(list, "tdmn");
+        append_u32(list, 10);
+    }
+    SECTION("little-endian child size") {
+        append_chunk(list, "tdmn", payload("x"));
+        list[8] = 1;
+        list[11] = 0;
+    }
+    SECTION("a LIST's own padding cannot satisfy a child padding requirement") {
+        append_chunk(list, "tdmn", payload("x"));
+        list.pop_back();
+    }
+    const auto bytes = make_rifx({
+        AepNode{"LIST", list, {}, {}, {}, 0},
+        AepNode{"head", payload("sibling"), {}, {}, {}, 0},
+    });
+    REQUIRE_THROWS_AS(lunar::io_aep::parse_aep_binary(bytes), AepParseError);
+}
+
+TEST_CASE("RIFX accepts an empty LIST followed by a sibling", "[aep][binary]") {
+    const auto document = lunar::io_aep::parse_aep_binary(make_rifx({
+        AepNode{"LIST", payload("parT"), {}, {}, {}, 0},
+        AepNode{"head", payload("x"), {}, {}, {}, 0},
+    }));
+    REQUIRE(document.root.children.size() == 2);
+    REQUIRE(document.root.children[0].kind == "parT");
+    REQUIRE(document.root.children[0].children.empty());
+    REQUIRE(document.root.children[1].offset == 24);
+}
+
+TEST_CASE("Bare legacy names inside a standard LIST remain opaque", "[aep][binary]") {
+    Bytes list = payload("parT");
+    append_chunk(list, "Layr", payload("raw"));
+    const auto document = lunar::io_aep::parse_aep_binary(
+        make_rifx({AepNode{"LIST", list, {}, {}, {}, 0}}));
+    const auto& layer = document.root.children.at(0).children.at(0);
+    REQUIRE(layer.kind == "Layr");
+    REQUIRE(layer.data == payload("raw"));
+    REQUIRE(layer.children.empty());
+}
+
 TEST_CASE("RIFX enforces a depth limit", "[aep][binary]") {
-    Bytes nested = payload("leaf");
+    Bytes nested;
     for (int depth = 0; depth < 130; ++depth) {
         Bytes wrapper;
-        append_chunk(wrapper, "Fold", nested);
+        append_list(wrapper, "Fold", nested);
         nested = std::move(wrapper);
     }
-    REQUIRE_THROWS_AS(
-        lunar::io_aep::parse_aep_binary(make_rifx({AepNode{"Fold", nested, {}, {}, {}, 0}})),
-        AepParseError);
+    auto root_list = payload("Fold");
+    root_list.insert(root_list.end(), nested.begin(), nested.end());
+    REQUIRE_THROWS_WITH(
+        lunar::io_aep::parse_aep_binary(make_rifx({AepNode{"LIST", root_list, {}, {}, {}, 0}})),
+        "RIFX: maximum nesting depth exceeded");
 }
 
 TEST_CASE("AEP file parsing roundtrips bytes", "[aep][binary]") {

@@ -106,6 +106,8 @@ struct RenderNode {
     BlendMode blend{BlendMode::Normal};
     TrackMatteMode track_matte{TrackMatteMode::None};
     std::uint64_t color_pipeline_key{0};
+    /// Compiler-generated content identity. Set to zero for manually edited
+    /// nodes and their dependent outputs when the identity is no longer valid.
     CacheKey cache_key{0};
 };
 
