@@ -4,7 +4,7 @@
 
 ## Milestone 0: Repo Bootstrap & Cross-Platform Build
 - [x] **M0.1** Create folder layout, `vcpkg.json`, root `CMakeLists.txt`, and `CMakePresets.json` (`macos-arm64-debug`, `macos-arm64-release`, `win-x64-debug`, `win-x64-release`). — Verified: macOS arm64 Debug/Release builds have 0 warnings; temporary C++20/warnings-as-errors smoke targets build and run; all four preset definitions and the manifest validate; CTest discovery finds 0 tests pending M0.2.
-- [ ] **M0.2** Configure Catch2 test target (`tests/unit`) and headless `lunar_cli` skeleton. Verify clean zero-warning build + `ctest` pass.
+- [x] **M0.2** Configure Catch2 test target (`tests/unit`) and headless `lunar_cli` skeleton. Verify clean zero-warning build + `ctest` pass. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 19/19 tests (15 Catch2 cases + 4 executable checks); Windows presets are defined but not run on this host.
 
 ## Milestone 1: Core Data Model (`libs/lunar_core`)
 - [ ] **M1.1** Implement `TimeTicks`, `RationalFps`, `EntityId`, `PropValue`, `Keyframe`, `AnimatedProperty`, `LayerState`, `CompState`, `ProjectState`.
