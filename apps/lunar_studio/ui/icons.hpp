@@ -42,6 +42,13 @@ enum class IconId {
     KeyframeDiamond,
     GraphEditor,
 
+    // Timeline footer & pane toggles
+    SmallMountains,
+    BigMountains,
+    LayerSwitchesPane,
+    TransferModesPane,
+    InOutPane,
+
     // Layer / Asset types
     Comp,
     Folder,

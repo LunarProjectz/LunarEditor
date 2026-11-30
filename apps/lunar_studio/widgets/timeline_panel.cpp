@@ -5,6 +5,7 @@
 #include "../ui/tokens.hpp"
 #include "../workspace/session.hpp"
 
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -27,53 +28,23 @@ QWidget* makeTimelinePanel(StudioSession& session)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Top AE 2026 Composition Tab Strip + Rounded Pill Search + Graph Editor toggle
+    // Row 1: Pure AE 2026 Composition Tab Strip (23px, #282828, active tab seamless #323232)
     auto* topBar = new QWidget(panel);
     topBar->setObjectName("timeline-top-strip");
-    topBar->setFixedHeight(kTabHeight + 2);
+    topBar->setFixedHeight(kTabHeight + 1);
     topBar->setStyleSheet("QWidget#timeline-top-strip { background: #282828; border-bottom: 1px solid #242424; }");
     auto* topLayout = new QHBoxLayout(topBar);
     topLayout->setContentsMargins(0, 0, 6, 0);
-    topLayout->setSpacing(4);
+    topLayout->setSpacing(0);
 
     auto* compTabs = new QTabBar(topBar);
     compTabs->setObjectName("timeline-comp-tabs");
     compTabs->setExpanding(false);
     compTabs->setDrawBase(false);
     compTabs->setDocumentMode(true);
+    compTabs->setIconSize(QSize(12, 12));
     topLayout->addWidget(compTabs);
-
     topLayout->addStretch(1);
-
-    auto* search = new QLineEdit(topBar);
-    search->setObjectName("timeline-search");
-    search->setProperty("aeSearch", true);
-    search->setAccessibleName("Filter timeline layers");
-    search->setPlaceholderText("Search");
-    search->setClearButtonEnabled(true);
-    search->setFixedWidth(156);
-    search->setFixedHeight(19);
-    topLayout->addWidget(search);
-
-    auto* graphBtn = new QToolButton(topBar);
-    graphBtn->setObjectName("timeline-graph-toggle");
-    graphBtn->setProperty("aeFlat", true);
-    graphBtn->setAccessibleName("Graph Editor");
-    graphBtn->setToolTip("Graph Editor \u2014 Toggle integrated Value/Speed Graph (Shift+F3)");
-    graphBtn->setIcon(makeIcon(IconId::GraphEditor, 14, kTextSecondary, kAccentBlue));
-    graphBtn->setIconSize(QSize(14, 14));
-    graphBtn->setCheckable(true);
-    graphBtn->setFixedSize(22, 18);
-    topLayout->addWidget(graphBtn);
-
-    auto* fitZoomBtn = new QToolButton(topBar);
-    fitZoomBtn->setObjectName("timeline-fit-zoom");
-    fitZoomBtn->setProperty("aeFlat", true);
-    fitZoomBtn->setToolTip("Fit entire composition duration");
-    fitZoomBtn->setIcon(makeIcon(IconId::FitAll, 12, kTextSecondary));
-    fitZoomBtn->setIconSize(QSize(12, 12));
-    fitZoomBtn->setFixedSize(20, 18);
-    topLayout->addWidget(fitZoomBtn);
 
     layout->addWidget(topBar);
 
@@ -82,6 +53,51 @@ QWidget* makeTimelinePanel(StudioSession& session)
     auto* graph = new GraphEditorWidget(session, timeline, true);
     graph->setObjectName("timeline-embedded-graph");
     timeline->setGraphWidget(graph);
+
+    // AE 2026 Row-2 Embedded Controls: Pill Search + Graph Editor Toggle sit inside TimelineWidget's
+    // 36px left header beside the stacked 2-line Timecode and Master Timeline Switches.
+    auto* search = new QLineEdit(timeline);
+    search->setObjectName("timeline-search");
+    search->setProperty("aeSearch", true);
+    search->setAccessibleName("Filter timeline layers");
+    search->setPlaceholderText("Search");
+    search->setClearButtonEnabled(true);
+    search->setFixedHeight(19);
+    search->raise();
+
+    auto* graphBtn = new QToolButton(timeline);
+    graphBtn->setObjectName("timeline-graph-toggle");
+    graphBtn->setProperty("aeFlat", true);
+    graphBtn->setAccessibleName("Graph Editor");
+    graphBtn->setToolTip("Graph Editor \u2014 Toggle integrated Value/Speed Graph (Shift+F3)");
+    graphBtn->setIcon(makeIcon(IconId::GraphEditor, 15, kTextSecondary, kAccentBlue));
+    graphBtn->setIconSize(QSize(15, 15));
+    graphBtn->setCheckable(true);
+    graphBtn->setFixedSize(22, 20);
+    graphBtn->raise();
+
+    const auto layoutEmbeddedHeader = [search, graphBtn](int splitX) {
+        // Left header anatomy (36px tall):
+        // [0..112]: Stacked 2-line Timecode
+        // [116..splitX-104]: Inline AE pill search box
+        // [splitX-96..splitX-34]: Shy / FrameBlend / MotionBlur master toggles (painted in TimelineWidget)
+        // [splitX-28..splitX-6]: Graph Editor toggle button
+        const int gx = std::max(120, splitX - 28);
+        graphBtn->setGeometry(gx, 8, 22, 20);
+
+        const int searchX = 116;
+        const int searchMaxRight = gx - 72;
+        const int avail = searchMaxRight - searchX;
+        if (avail >= 76) {
+            search->setVisible(true);
+            search->setGeometry(searchX, 8, std::clamp(avail, 76, 220), 19);
+        } else {
+            search->setVisible(false);
+        }
+    };
+    QObject::connect(timeline, &TimelineWidget::trackSplitChanged, panel, layoutEmbeddedHeader);
+    layoutEmbeddedHeader(timeline->trackAreaRect().left());
+
     layout->addWidget(timeline, 1);
 
     // Bottom AE 2026 Timeline Footer Strip (22px, seamless #323232)
@@ -90,31 +106,80 @@ QWidget* makeTimelinePanel(StudioSession& session)
     footer->setFixedHeight(kTimelineFooterHeight);
     footer->setStyleSheet("QWidget#timeline-footer { background: #323232; border-top: 1px solid #242424; }");
     auto* footLayout = new QHBoxLayout(footer);
-    footLayout->setContentsMargins(8, 0, 10, 0);
-    footLayout->setSpacing(6);
+    footLayout->setContentsMargins(6, 0, 8, 0);
+    footLayout->setSpacing(4);
 
-    auto* zoomOutLbl = new QLabel("\u25b4", footer);
-    zoomOutLbl->setProperty("role", "muted");
-    zoomOutLbl->setToolTip("Zoom out timeline");
+    // Authentic AE bottom-left Timeline Pane Toggles (Layer Switches, Transfer Modes, In/Out)
+    const auto makePaneToggle = [&](const char* name, IconId iconId, const char* tip, bool checked) {
+        auto* btn = new QToolButton(footer);
+        btn->setObjectName(name);
+        btn->setProperty("aeFlat", true);
+        btn->setToolTip(tip);
+        btn->setCheckable(true);
+        btn->setChecked(checked);
+        btn->setIcon(makeIcon(iconId, 15, QColor("#787878"), QColor("#d0d0d0")));
+        btn->setIconSize(QSize(15, 15));
+        btn->setFixedSize(21, 18);
+        return btn;
+    };
+    footLayout->addWidget(makePaneToggle("timeline-pane-switches", IconId::LayerSwitchesPane,
+                                         "Expand or Collapse the Layer Switches pane", true));
+    footLayout->addWidget(makePaneToggle("timeline-pane-modes", IconId::TransferModesPane,
+                                         "Expand or Collapse the Transfer Controls pane", true));
+    footLayout->addWidget(makePaneToggle("timeline-pane-inout", IconId::InOutPane,
+                                         "Expand or Collapse the In/Out Duration pane", false));
+
+    auto* footSep = new QFrame(footer);
+    footSep->setFrameShape(QFrame::VLine);
+    footSep->setFixedSize(1, 12);
+    footSep->setStyleSheet("background: #444444; border: 0;");
+    footLayout->addSpacing(3);
+    footLayout->addWidget(footSep);
+    footLayout->addSpacing(4);
+
+    auto* statusLbl = new QLabel(footer);
+    statusLbl->setObjectName("timeline-status-label");
+    statusLbl->setProperty("role", "muted");
+    footLayout->addWidget(statusLbl);
+
+    footLayout->addStretch(1);
+
+    // Authentic AE Time Zoom Controls (Small Mountains, Zoom Slider, Big Mountains, Fit All)
+    auto* zoomOutBtn = new QToolButton(footer);
+    zoomOutBtn->setObjectName("timeline-zoom-out");
+    zoomOutBtn->setProperty("aeFlat", true);
+    zoomOutBtn->setToolTip("Zoom out timeline");
+    zoomOutBtn->setIcon(makeIcon(IconId::SmallMountains, 14, kTextSecondary));
+    zoomOutBtn->setIconSize(QSize(14, 14));
+    zoomOutBtn->setFixedSize(20, 18);
+
     auto* zoomSlider = new QSlider(Qt::Horizontal, footer);
     zoomSlider->setObjectName("timeline-zoom-slider");
     zoomSlider->setAccessibleName("Timeline zoom");
     zoomSlider->setRange(0, 100);
     zoomSlider->setValue(0);
-    zoomSlider->setFixedWidth(136);
-    auto* zoomInLbl = new QLabel("\u25b2", footer);
-    zoomInLbl->setProperty("role", "muted");
-    zoomInLbl->setToolTip("Zoom in timeline");
+    zoomSlider->setFixedWidth(124);
 
-    auto* statusLbl = new QLabel(footer);
-    statusLbl->setObjectName("timeline-status-label");
-    statusLbl->setProperty("role", "muted");
+    auto* zoomInBtn = new QToolButton(footer);
+    zoomInBtn->setObjectName("timeline-zoom-in");
+    zoomInBtn->setProperty("aeFlat", true);
+    zoomInBtn->setToolTip("Zoom in timeline");
+    zoomInBtn->setIcon(makeIcon(IconId::BigMountains, 14, kTextSecondary));
+    zoomInBtn->setIconSize(QSize(14, 14));
+    zoomInBtn->setFixedSize(20, 18);
 
-    footLayout->addWidget(zoomOutLbl);
+    auto* fitZoomBtn = new QToolButton(footer);
+    fitZoomBtn->setObjectName("timeline-fit-zoom");
+    fitZoomBtn->setProperty("aeFlat", true);
+    fitZoomBtn->setToolTip("Fit entire composition duration");
+    fitZoomBtn->setIcon(makeIcon(IconId::FitAll, 13, kTextSecondary));
+    fitZoomBtn->setIconSize(QSize(13, 13));
+    fitZoomBtn->setFixedSize(20, 18);
+
+    footLayout->addWidget(zoomOutBtn);
     footLayout->addWidget(zoomSlider);
-    footLayout->addWidget(zoomInLbl);
-    footLayout->addStretch(1);
-    footLayout->addWidget(statusLbl);
+    footLayout->addWidget(zoomInBtn);
+    footLayout->addWidget(fitZoomBtn);
     layout->addWidget(footer);
 
     // Sync Composition Tabs with ProjectDocument
@@ -124,10 +189,11 @@ QWidget* makeTimelinePanel(StudioSession& session)
             compTabs->removeTab(0);
         const auto& project = session.document().project();
         const auto activeId = session.document().active_comp_id();
+        const QIcon compIcon = makeIcon(IconId::Comp, 12, kTextSecondary);
         int activeIndex = 0;
         for (int i = 0; i < static_cast<int>(project.comps.size()); ++i) {
             const auto& comp = project.comps[static_cast<std::size_t>(i)];
-            const int idx = compTabs->addTab(QString::fromStdString(comp.name));
+            const int idx = compTabs->addTab(compIcon, QString::fromStdString(comp.name));
             compTabs->setTabData(idx, QVariant::fromValue<qulonglong>(comp.id));
             if (comp.id == activeId)
                 activeIndex = idx;
@@ -161,6 +227,12 @@ QWidget* makeTimelinePanel(StudioSession& session)
         graphBtn->setChecked(visible);
     });
 
+    QObject::connect(zoomOutBtn, &QToolButton::clicked, timeline, [timeline] {
+        timeline->zoomTimeline(1.4, 0.5);
+    });
+    QObject::connect(zoomInBtn, &QToolButton::clicked, timeline, [timeline] {
+        timeline->zoomTimeline(0.7, 0.5);
+    });
     QObject::connect(fitZoomBtn, &QToolButton::clicked, timeline, [&session, timeline] {
         if (const auto comp = session.snapshot())
             timeline->setViewRange(0, comp->duration);

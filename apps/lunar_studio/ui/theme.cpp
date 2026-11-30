@@ -81,20 +81,18 @@ QString afterEffectsStylesheet()
             left: 5px;
         }
 
-        /* Main AE Application Toolbar (31px, seamless #323232, 2px #1d1d1d gutter) */
+        /* Main AE 2026 Application Toolbar (32px strip + 2px #1d1d1d gutter) */
         QToolBar {
             background: #323232;
             border: 0;
             border-bottom: 2px solid #1d1d1d;
-            spacing: 2px;
-            padding: 2px 8px;
-            min-height: 31px;
-            max-height: 31px;
+            spacing: 0px;
+            padding: 0px;
         }
         QToolBar::separator {
             width: 1px;
             background: #464646;
-            margin: 5px 6px;
+            margin: 6px 5px;
         }
         QToolButton {
             background: transparent;
@@ -128,23 +126,31 @@ QString afterEffectsStylesheet()
             bottom: 2px;
         }
         QToolButton[aeTool="true"] {
-            padding: 2px;
-            min-width: 24px;
-            max-width: 28px;
-            min-height: 23px;
-            max-height: 23px;
-            border-radius: 3px;
+            padding: 0px;
+            border: 1px solid transparent;
+            border-radius: 4px;
+            background: transparent;
+        }
+        QToolButton[aeTool="true"]:hover {
+            background: #424242;
+            border-color: #4c4c4c;
         }
         QToolButton[aeTool="true"]:checked {
-            background: #1e1e1e;
-            border: 1px solid #292929;
+            background: #2561dc;
+            border: 1px solid #3570eb;
+            color: #ffffff;
+        }
+        QToolButton[aeTool="true"]::menu-indicator {
+            image: none;
+            width: 0px;
+            height: 0px;
         }
         QToolButton[workspaceTab="true"] {
             background: transparent;
             border: 0;
             border-bottom: 2px solid transparent;
             border-radius: 0;
-            padding: 4px 7px 3px 7px;
+            padding: 0px 8px;
             color: #b4b4b4;
             font-size: 11px;
         }
@@ -423,8 +429,8 @@ QString afterEffectsStylesheet()
             border-color: #629ef2;
         }
         QSlider::groove:horizontal {
-            height: 3px;
-            background: #1d1d1d;
+            height: 2px;
+            background: #555555;
             border-radius: 1px;
         }
         QSlider::sub-page:horizontal {
@@ -432,12 +438,12 @@ QString afterEffectsStylesheet()
             border-radius: 1px;
         }
         QSlider::handle:horizontal {
-            width: 9px;
-            height: 9px;
-            margin: -3px 0;
-            background: #c8c8c8;
+            width: 10px;
+            height: 10px;
+            margin: -4px 0;
+            background: #cfcfcf;
             border: 1px solid #1d1d1d;
-            border-radius: 4px;
+            border-radius: 5px;
         }
         QSlider::handle:horizontal:hover {
             background: #ffffff;

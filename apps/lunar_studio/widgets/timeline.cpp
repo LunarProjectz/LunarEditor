@@ -38,9 +38,10 @@ namespace {
 using namespace lunar;
 using namespace lunar::ui;
 
-constexpr int kTopBarHeight = 26;      // Timecode + Time ruler + Work area
-constexpr int kColHeaderHeight = 20;   // Column headers
-constexpr int kHeaderTotal = kTopBarHeight + kColHeaderHeight; // 46px
+constexpr int kTimeNavHeight = 12;     // Top Time Navigator bar (right side)
+constexpr int kTopBarHeight = 36;      // Left: Stacked 2-line Timecode + Search + Master Switches | Right: Time Nav + Ruler
+constexpr int kColHeaderHeight = 20;   // Left: Column headers | Right: AE Work Area Bar
+constexpr int kHeaderTotal = kTopBarHeight + kColHeaderHeight; // 56px
 constexpr int kTimelineRowHeight = 21; // Compact AE row height (>40,000px scroll range at 2,005 layers)
 constexpr int kScrollbarWidth = 14;
 constexpr auto kColumnsSettingsKey = "workspace/timelineColumns";
@@ -66,7 +67,7 @@ constexpr int kColMatte = 14;
 constexpr int kColParent = 15;
 
 constexpr std::array<int, kColCount> kDefaultWidths{
-    16, 16, 16, 16, 178, 16, 16, 16, 16, 16, 16, 16, 16, 72, 82, 92};
+    17, 17, 17, 17, 186, 17, 17, 17, 17, 17, 17, 17, 17, 68, 76, 88};
 constexpr std::array<int, kColCount> kMinWidths{
     15, 15, 15, 15, 96, 15, 15, 15, 15, 15, 15, 15, 15, 48, 54, 58};
 
@@ -75,6 +76,21 @@ constexpr std::array blendNames{
     "Hard Light", "Difference", "Exclusion", "Color Dodge", "Linear Dodge", "Darken",
     "Lighten", "Silhouette Alpha", "Stencil Alpha"};
 constexpr std::array matteNames{"None", "Alpha", "Alpha Inverted", "Luma", "Luma Inverted"};
+
+std::pair<std::int64_t, std::int64_t> computeRulerSteps(double pxPerSec, double fps)
+{
+    std::int64_t majorFrames = static_cast<std::int64_t>(std::llround(std::max(1.0, fps)));
+    if (pxPerSec > 260.0)
+        majorFrames = std::max<std::int64_t>(1, majorFrames / 4);
+    else if (pxPerSec > 130.0)
+        majorFrames = std::max<std::int64_t>(1, majorFrames / 2);
+    else if (pxPerSec < 45.0)
+        majorFrames *= 2;
+    else if (pxPerSec < 20.0)
+        majorFrames *= 5;
+    const std::int64_t minorFrames = std::max<std::int64_t>(1, majorFrames / 4);
+    return {majorFrames, minorFrames};
+}
 
 QString formatTimecode(TimeTicks ticks, RationalFps fps)
 {
@@ -350,6 +366,7 @@ struct TimelineWidget::Impl final : QObject {
                     std::clamp(saved[i].toInt(), kMinWidths[static_cast<std::size_t>(i)], 360);
         }
 
+        uiMicro = uiFont(kSmallFontPx - 1);
         uiSmall = uiFont(kSmallFontPx);
         uiRegular = uiFont(kFontPx);
         uiBold = uiFont(kFontPx, QFont::DemiBold);
@@ -866,17 +883,17 @@ struct TimelineWidget::Impl final : QObject {
             return boxes;
 
         const PropValue val = evaluate_property_value_only(*prop, session.playhead());
-        const int left = colLeft(kColMode);
+        const int left = colLeft(kColMode) + 4;
         const int right = trackStart() - 6;
-        const int avail = std::max(40, right - left);
+        const int avail = std::max(44, right - left);
         if (const auto* d = std::get_if<double>(&val)) {
-            boxes.push_back({QRect(left, y + 1, avail, kTimelineRowHeight - 2), 0, *d});
+            boxes.push_back({QRect(left, y + 1, std::min(avail, 92), kTimelineRowHeight - 2), 0, *d});
         } else if (const auto* v = std::get_if<glm::dvec3>(&val)) {
             const int comps = row.is3DProp ? 3 : 2;
-            const int cw = std::max(36, avail / comps);
+            const int cw = std::clamp(avail / comps, 42, comps == 3 ? 58 : 66);
             for (int c = 0; c < comps; ++c) {
                 const double cv = (c == 0) ? v->x : (c == 1) ? v->y : v->z;
-                boxes.push_back({QRect(left + c * cw, y + 1, cw - 3, kTimelineRowHeight - 2), c, cv});
+                boxes.push_back({QRect(left + c * cw, y + 1, cw - 2, kTimelineRowHeight - 2), c, cv});
             }
         }
         return boxes;
@@ -887,70 +904,85 @@ struct TimelineWidget::Impl final : QObject {
         const int split = trackStart();
         const int rEdge = rightEdge();
 
-        // Top bar background (y = 0..kTopBarHeight, seamless #323232 AE 2026 surface)
+        // =====================================================================
+        // ROW 2: AE 2026 36px Header (Left: Stacked Timecode + Search + Master Switches | Right: Time Nav + Ruler)
+        // =====================================================================
         p.fillRect(0, 0, view.width(), kTopBarHeight, kBgPanel);
         p.setPen(kBorderDivider);
         p.drawLine(0, kTopBarHeight - 1, view.width(), kTopBarHeight - 1);
 
-        // Blue AE Timecode + Frame readout on left
+        // Authentic AE Stacked 2-Line Timecode (Left: x=8..112)
         p.setFont(timecodeFont);
         p.setPen(kAccentBlue);
         const QString tc = formatTimecode(session.playhead(), comp->frame_rate);
-        p.drawText(QRect(8, 0, 108, kTopBarHeight), Qt::AlignVCenter | Qt::AlignLeft, tc);
+        p.drawText(QRect(8, 2, 104, 19), Qt::AlignVCenter | Qt::AlignLeft, tc);
 
-        p.setFont(uiSmall);
+        p.setFont(uiMicro);
         p.setPen(kTextMuted);
         const std::int64_t frameNum = frame_from_ticks(session.playhead(), comp->frame_rate);
-        const QString frameText = QString("%1 (%2 fps)").arg(frameNum, 5, 10, QLatin1Char('0')).arg(comp->frame_rate.value(), 0, 'f', 2);
-        p.drawText(QRect(118, 0, std::max(0, split - 210), kTopBarHeight), Qt::AlignVCenter | Qt::AlignLeft, frameText);
+        const QString frameText = QString("%1 (%2 fps)")
+                                      .arg(frameNum, 5, 10, QLatin1Char('0'))
+                                      .arg(comp->frame_rate.value(), 0, 'f', 2);
+        p.drawText(QRect(8, 20, 104, 14), Qt::AlignVCenter | Qt::AlignLeft, frameText);
 
-        // Right-aligned Timeline master toggles inside left top bar: Shy, FB, MB, Graph Editor
-        const int btnY = 4;
-        const int btnS = 16;
-        int bx = split - 8;
+        // AE Master Timeline Switches right before embedded Graph Editor button (split - 28):
+        // [Shy] [Frame Blend] [Motion Blur] | [Graph Editor QToolButton]
+        const int gx = std::max(120, split - 28);
+        p.setPen(QColor("#454545"));
+        p.drawLine(gx - 5, 10, gx - 5, 26);
 
-        // Graph Editor toggle button
-        bx -= 22;
-        graphBtnRect = QRect(bx, btnY, 20, btnS);
-        if (graphVisible) {
-            p.fillRect(graphBtnRect, kAccentBlueFill);
-            p.setBrush(Qt::NoBrush);
-            p.setPen(kAccentBlue);
-            p.drawRect(graphBtnRect.adjusted(0, 0, -1, -1));
-        }
-        drawIcon(p, IconId::GraphEditor, graphBtnRect.adjusted(2, 1, -2, -1),
-                 graphVisible ? kAccentBlueBright : kTextSecondary, graphVisible);
+        motionBlurMasterRect = QRect(gx - 26, 8, 18, 20);
+        frameBlendMasterRect = QRect(gx - 46, 8, 18, 20);
+        shyMasterRect = QRect(gx - 66, 8, 18, 20);
 
-        // Shy master toggle
-        bx -= 20;
-        shyMasterRect = QRect(bx, btnY, 16, btnS);
-        if (shyMaster)
-            p.fillRect(shyMasterRect, kAccentBlueFill);
-        drawIcon(p, IconId::Shy, shyMasterRect.adjusted(1, 1, -1, -1),
-                 shyMaster ? kAccentBlueBright : kTextMuted, shyMaster);
+        const auto drawMasterSwitch = [&](const QRect& r, IconId id, bool active) {
+            if (active) {
+                p.setRenderHint(QPainter::Antialiasing, true);
+                p.setPen(QColor("#2c2c2c"));
+                p.setBrush(QColor("#202020"));
+                p.drawRoundedRect(r, 2.5, 2.5);
+                p.setRenderHint(QPainter::Antialiasing, false);
+                p.setBrush(Qt::NoBrush);
+            }
+            drawIcon(p, id, QRectF(r).adjusted(2.5, 3.5, -2.5, -3.5),
+                     active ? kAccentBlue : kTextSecondary, active);
+        };
+        drawMasterSwitch(shyMasterRect, IconId::Shy, shyMaster);
+        drawMasterSwitch(frameBlendMasterRect, IconId::FrameBlend, frameBlendMaster);
+        drawMasterSwitch(motionBlurMasterRect, IconId::MotionBlur, motionBlurMaster);
 
-        // Time Ruler (split..rEdge, y=0..kTopBarHeight)
+        // Right side of Row 2: Top Time Navigator Bar (y=0..12) + Time Ruler (y=12..36)
         p.save();
         p.setClipRect(split, 0, std::max(0, rEdge - split), kTopBarHeight);
         p.fillRect(split, 0, rEdge - split, kTopBarHeight, kBgPanel);
 
+        // 1. Time Navigator Bar (y = 2..10)
+        const int navX = split + 6;
+        const int navW = std::max(24, rEdge - split - 12);
+        p.fillRect(navX, 2, navW, 8, QColor("#222222"));
+        p.setPen(QColor("#1a1a1a"));
+        p.drawLine(navX, 2, navX + navW - 1, 2);
+        const double dur = static_cast<double>(std::max<TimeTicks>(1, comp->duration));
+        const int zL = navX + static_cast<int>(std::llround((static_cast<double>(viewStart) / dur) * navW));
+        const int zR = navX + static_cast<int>(std::llround((static_cast<double>(viewEnd) / dur) * navW));
+        const int pillW = std::max(14, zR - zL);
+        p.fillRect(zL, 2, pillW, 8, QColor("#505050"));
+        p.setPen(QColor("#6b6b6b"));
+        p.drawLine(zL, 2, zL + pillW - 1, 2);
+        // Subtle end-cap grips
+        p.fillRect(zL, 2, 4, 8, QColor("#7c7c7c"));
+        p.fillRect(zL + pillW - 4, 2, 4, 8, QColor("#7c7c7c"));
+        // Subtle separator between Time Navigator and Time Ruler
+        p.setPen(QColor("#262626"));
+        p.drawLine(split, kTimeNavHeight, rEdge, kTimeNavHeight);
+
+        // 2. Time Ruler (y = 13..35)
         const TimeTicks span = std::max<TimeTicks>(1, viewEnd - viewStart);
         const double fps = std::max(1.0, comp->frame_rate.value());
         const double visibleSeconds = static_cast<double>(span) / static_cast<double>(kTicksPerSecond);
         const int pixelW = std::max(1, rEdge - split - 18);
         const double pxPerSec = static_cast<double>(pixelW) / std::max(0.01, visibleSeconds);
-
-        // Choose major step (in frames) cleanly
-        std::int64_t majorFrames = static_cast<std::int64_t>(std::llround(fps));
-        if (pxPerSec > 260.0)
-            majorFrames = std::max<std::int64_t>(1, majorFrames / 4);
-        else if (pxPerSec > 130.0)
-            majorFrames = std::max<std::int64_t>(1, majorFrames / 2);
-        else if (pxPerSec < 45.0)
-            majorFrames *= 2;
-        else if (pxPerSec < 20.0)
-            majorFrames *= 5;
-        const std::int64_t minorFrames = std::max<std::int64_t>(1, majorFrames / 4);
+        const auto [majorFrames, minorFrames] = computeRulerSteps(pxPerSec, fps);
 
         const std::int64_t startF = frame_from_ticks(viewStart, comp->frame_rate);
         const std::int64_t endF = frame_from_ticks(viewEnd, comp->frame_rate) + 1;
@@ -963,57 +995,58 @@ struct TimelineWidget::Impl final : QObject {
             if (x < split - 2 || x > rEdge + 2)
                 continue;
             const bool isMajor = (f % majorFrames) == 0;
-            p.setPen(isMajor ? QColor("#686868") : QColor("#454545"));
-            p.drawLine(x, isMajor ? 10 : 16, x, kTopBarHeight - 1);
+            p.setPen(isMajor ? QColor("#6e6e6e") : QColor("#494949"));
+            p.drawLine(x, isMajor ? 24 : 29, x, kTopBarHeight - 1);
             if (isMajor) {
-                p.setPen(kTextMuted);
-                p.drawText(x + 3, 10, formatRulerTick(t, comp->frame_rate, majorFrames < static_cast<std::int64_t>(fps)));
+                p.setPen(QColor("#9e9e9e"));
+                p.drawText(x + 3, 22, formatRulerTick(t, comp->frame_rate, majorFrames < static_cast<std::int64_t>(fps)));
             }
         }
 
-        // Work Area Bar along bottom of top ruler (AE #635f57 bar + #629ef2 bracket caps)
-        const int waL = std::clamp(timeToX(comp->work_area_start), split, rEdge);
-        const int waR = std::clamp(timeToX(comp->work_area_end), split, rEdge);
-        p.fillRect(waL, kTopBarHeight - 7, std::max(4, waR - waL), 5, QColor("#635f57"));
-        p.fillRect(waL, kTopBarHeight - 8, 6, 7, kAccentBlue);
-        p.fillRect(std::max(waL + 6, waR - 6), kTopBarHeight - 8, 6, 7, kAccentBlue);
-
-        // CTI Playhead handle in ruler
+        // Authentic AE CTI Playhead Pentagon inside Time Ruler
         const int ctiX = timeToX(session.playhead());
         if (ctiX >= split - 6 && ctiX <= rEdge + 6) {
             QPainterPath head;
-            head.moveTo(ctiX - 5, 1);
-            head.lineTo(ctiX + 5, 1);
-            head.lineTo(ctiX + 5, 8);
-            head.lineTo(ctiX, 14);
-            head.lineTo(ctiX - 5, 8);
+            head.moveTo(ctiX - 5, 14);
+            head.lineTo(ctiX + 5, 14);
+            head.lineTo(ctiX + 5, 21);
+            head.lineTo(ctiX, 26);
+            head.lineTo(ctiX - 5, 21);
             head.closeSubpath();
             p.setRenderHint(QPainter::Antialiasing, true);
             p.fillPath(head, kAccentBlue);
-            p.setPen(QColor("#a6cbff"));
+            p.setPen(QColor("#a4caff"));
             p.drawPath(head);
             p.setRenderHint(QPainter::Antialiasing, false);
+            p.setPen(kAccentBlue);
+            p.drawLine(ctiX, 26, ctiX, kTopBarHeight - 1);
         }
         p.restore();
 
-        // Column header strip (y = kTopBarHeight .. kHeaderTotal, seamless #323232)
+        // Vertical hairline separating Left Header from Time Navigator/Ruler
+        p.setPen(kBorderDivider);
+        p.drawLine(split, 0, split, kHeaderTotal - 1);
+
+        // =====================================================================
+        // ROW 3: Column Headers (Left) + AE Work Area Bar (Right) (y = 36..56)
+        // =====================================================================
         const int hy = kTopBarHeight;
         p.fillRect(0, hy, view.width(), kColHeaderHeight, kBgPanel);
         p.setPen(kBorderDivider);
         p.drawLine(0, kHeaderTotal - 1, view.width(), kHeaderTotal - 1);
 
         p.setFont(uiSmall);
-        // Header icons for compact switch columns
         const auto drawHdrIcon = [&](int col, IconId id) {
-            const QRect r(colLeft(col) + 2, hy + 3, widths[static_cast<std::size_t>(col)] - 4, kColHeaderHeight - 6);
-            drawIcon(p, id, r, kTextMuted, false);
+            const int cw = widths[static_cast<std::size_t>(col)];
+            const QRectF r(colLeft(col) + (cw - 12) * 0.5, hy + 4.0, 12.0, 12.0);
+            drawIcon(p, id, r, QColor("#9e9e9e"), false);
         };
         drawHdrIcon(kColEye, IconId::Eye);
         drawHdrIcon(kColAudio, IconId::Audio);
         drawHdrIcon(kColSolo, IconId::Solo);
         drawHdrIcon(kColLock, IconId::Lock);
 
-        p.setPen(kTextMuted);
+        p.setPen(QColor("#a6a6a6"));
         p.drawText(QRect(colLeft(kColName) + 6, hy, widths[kColName] - 10, kColHeaderHeight),
                    Qt::AlignVCenter | Qt::AlignLeft, "#   Source Name");
 
@@ -1026,7 +1059,7 @@ struct TimelineWidget::Impl final : QObject {
         drawHdrIcon(kColAdj, IconId::Adjustment);
         drawHdrIcon(kCol3D, IconId::Layer3D);
 
-        p.setPen(kTextMuted);
+        p.setPen(QColor("#a6a6a6"));
         p.drawText(QRect(colLeft(kColMode) + 5, hy, widths[kColMode] - 6, kColHeaderHeight),
                    Qt::AlignVCenter | Qt::AlignLeft, "Mode");
         p.drawText(QRect(colLeft(kColMatte) + 5, hy, widths[kColMatte] - 6, kColHeaderHeight),
@@ -1041,28 +1074,44 @@ struct TimelineWidget::Impl final : QObject {
             p.drawLine(dx, hy, dx, kHeaderTotal - 1);
         }
 
-        // Right half of column header: either Graph Editor status or Work Area bar hint
-        if (graphVisible) {
-            QString propLabel = "Graph Editor";
-            if (auto* g = qobject_cast<GraphEditorWidget*>(graphWidget)) {
-                propLabel = (g->graphMode() == GraphMode::Speed) ? "Speed Graph" : "Value Graph";
-            }
-            p.setPen(kTextSecondary);
-            p.drawText(QRect(split + 8, hy, std::max(0, rEdge - split - 16), kColHeaderHeight),
-                       Qt::AlignVCenter | Qt::AlignLeft, propLabel);
-        } else {
-            // Subtle secondary timeline bar showing active zoom span
-            const int barX = split + 6;
-            const int barW = std::max(20, rEdge - split - 12);
-            p.fillRect(barX, hy + 6, barW, 8, QColor("#222222"));
-            const double dur = static_cast<double>(std::max<TimeTicks>(1, comp->duration));
-            const int zL = barX + static_cast<int>(std::llround((static_cast<double>(viewStart) / dur) * barW));
-            const int zR = barX + static_cast<int>(std::llround((static_cast<double>(viewEnd) / dur) * barW));
-            p.fillRect(zL, hy + 6, std::max(10, zR - zL), 8, QColor("#4d4d4d"));
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QColor("#6a6a6a"));
-            p.drawRect(zL, hy + 6, std::max(10, zR - zL) - 1, 7);
+        // Right half of Row 3: Authentic AE Work Area Bar (#282828 trough + #6e6e6e bar + bold #629ef2 bracket caps)
+        p.save();
+        p.setClipRect(split + 1, hy, std::max(0, rEdge - split - 1), kColHeaderHeight - 1);
+        p.fillRect(split + 1, hy, std::max(0, rEdge - split - 1), kColHeaderHeight - 1, QColor("#282828"));
+
+        const TimeTicks waStartT = (dragMode == DragMode::WorkAreaStart || dragMode == DragMode::WorkAreaEnd)
+            ? dragWorkAfterStart : comp->work_area_start;
+        const TimeTicks waEndT = (dragMode == DragMode::WorkAreaStart || dragMode == DragMode::WorkAreaEnd)
+            ? dragWorkAfterEnd : comp->work_area_end;
+        const int waL = std::clamp(timeToX(waStartT), split + 1, rEdge);
+        const int waR = std::clamp(timeToX(waEndT), split + 1, rEdge);
+        const int waW = std::max(12, waR - waL);
+
+        // Work Area horizontal bar (exact AE 2026 ref0_graph1 colors: #0d0d0d frame + #a8a8a8 top bevel + #8b8b8b body)
+        p.fillRect(waL, hy + 3, waW, 13, QColor("#8b8b8b"));
+        p.setPen(QColor("#0d0d0d"));
+        p.drawLine(waL, hy + 2, waL + waW - 1, hy + 2);
+        p.drawLine(waL, hy + 16, waL + waW - 1, hy + 16);
+        p.setPen(QColor("#a8a8a8"));
+        p.drawLine(waL, hy + 3, waL + waW - 1, hy + 3);
+        p.setPen(QColor("#747474"));
+        p.drawLine(waL, hy + 15, waL + waW - 1, hy + 15);
+
+        // Left & Right bold AE #629ef2 vertical bracket caps
+        const int capR = std::max(waL + 6, waR - 6);
+        p.fillRect(waL, hy + 2, 6, 15, kAccentBlue);
+        p.fillRect(capR, hy + 2, 6, 15, kAccentBlue);
+        // Inner vertical highlight grip lines on caps
+        p.setPen(QColor("#b5d4ff"));
+        p.drawLine(waL + 2, hy + 5, waL + 2, hy + 13);
+        p.drawLine(capR + 3, hy + 5, capR + 3, hy + 13);
+
+        // CTI stem passing cleanly across the Work Area row
+        if (ctiX >= split && ctiX <= rEdge) {
+            p.setPen(kAccentBlue);
+            p.drawLine(ctiX, hy, ctiX, kHeaderTotal - 1);
         }
+        p.restore();
     }
 
     void paintKeyframeDiamond(QPainter& p, int cx, int cy, InterpMode inMode, InterpMode outMode, bool selected)
@@ -1104,24 +1153,24 @@ struct TimelineWidget::Impl final : QObject {
         const QColor rowBg = selected ? kBgRowSelected : ((row.layerIndex % 2 == 0) ? kBgRowEven : kBgRowOdd);
         p.fillRect(0, y, split, kTimelineRowHeight, rowBg);
 
-        // AV switches
+        // AV & Layer switches (crisp 12x12 filled AE icons when active, crisp 2x2 #4e4e4e dot when inactive)
         const auto drawSwitch = [&](int col, IconId id, bool active, const QColor& activeColor = kTextPrimary) {
-            const QRect r(colLeft(col) + 2, y + 3, widths[static_cast<std::size_t>(col)] - 4, kTimelineRowHeight - 6);
-            if (active)
+            const int cw = widths[static_cast<std::size_t>(col)];
+            const int cx = colLeft(col) + cw / 2;
+            const int cy = y + kTimelineRowHeight / 2;
+            if (active) {
+                const QRectF r(cx - 6.0, cy - 6.0, 12.0, 12.0);
                 drawIcon(p, id, r, activeColor, true);
-            else {
-                // Subtle AE dot placeholder in switch slot
-                p.setPen(Qt::NoPen);
-                p.setBrush(QColor("#4a4a4a"));
-                p.drawEllipse(r.center(), 1, 1);
+            } else {
+                p.fillRect(cx - 1, cy - 1, 2, 2, QColor("#4e4e4e"));
             }
         };
 
         drawSwitch(kColEye, IconId::Eye, layer.enabled, kTextPrimary);
-        // Audio switch (muted dot unless footage/precomp has audio)
+        // Audio switch (inactive dot unless audio present)
         drawSwitch(kColAudio, IconId::Audio, false, kTextSecondary);
         drawSwitch(kColSolo, IconId::Solo, layer.solo, kAccentBlue);
-        drawSwitch(kColLock, IconId::Lock, layer.locked, QColor("#d9a441"));
+        drawSwitch(kColLock, IconId::Lock, layer.locked, kTextPrimary);
 
         // Layer Name column: chevron + index + label color swatch + type icon + name
         int nx = colLeft(kColName) + 3;
@@ -1148,16 +1197,16 @@ struct TimelineWidget::Impl final : QObject {
         p.drawText(QRect(nx, y, 18, kTimelineRowHeight), Qt::AlignVCenter | Qt::AlignRight, QString::number(row.layerIndex + 1));
         nx += 22;
 
-        // Label color swatch (AE 9x9 square)
-        const auto labelPal = layerLabelForKind(layer.kind);
-        p.fillRect(nx, y + 6, 9, 9, labelPal.swatch);
+        // Label color swatch (AE 10x10 crisp square with distinct pastel label per layer)
+        const auto labelPal = layerLabelForLayer(layer.kind, row.layerIndex);
+        p.fillRect(nx, y + 5, 10, 10, labelPal.swatch);
         p.setBrush(Qt::NoBrush);
-        p.setPen(QColor("#1c1c1c"));
-        p.drawRect(nx, y + 6, 8, 8);
-        nx += 13;
+        p.setPen(QColor("#1e1e1e"));
+        p.drawRect(nx, y + 5, 9, 9);
+        nx += 14;
 
         // Layer type icon
-        drawIcon(p, layerTypeIcon(layer.kind), QRectF(nx, y + 4, 12, 12), kTextSecondary);
+        drawIcon(p, layerTypeIcon(layer.kind), QRectF(nx, y + 4.5, 12.0, 12.0), kTextSecondary);
         nx += 15;
 
         // Layer Name text
@@ -1177,14 +1226,13 @@ struct TimelineWidget::Impl final : QObject {
         drawSwitch(kColAdj, IconId::Adjustment, (layer.kind == LayerKind::Adjustment), kTextPrimary);
         drawSwitch(kCol3D, IconId::Layer3D, layer.three_d, kAccentBlue);
 
-        // Flat borderless AE dropdown cell (matches ref0_graph1 — no heavy box chrome per row)
+        // Flat borderless AE dropdown cell
         p.setFont(uiSmall);
         const auto drawDropdownCell = [&](int col, const QString& text, bool active) {
             const QRect cr(colLeft(col) + 2, y + 1, widths[static_cast<std::size_t>(col)] - 4, kTimelineRowHeight - 2);
             p.setPen(active ? kTextPrimary : kTextSecondary);
             const QString el = p.fontMetrics().elidedText(text, Qt::ElideRight, std::max(10, cr.width() - 12));
             p.drawText(cr.adjusted(4, 0, -10, 0), Qt::AlignVCenter | Qt::AlignLeft, el);
-            // Subtle AE downward micro-chevron
             p.setPen(Qt::NoPen);
             p.setBrush(QColor("#7a7a7a"));
             QPolygonF tri;
@@ -1217,7 +1265,7 @@ struct TimelineWidget::Impl final : QObject {
 
         // Parent & Link: Pick-whip + Parent dropdown
         const int px = colLeft(kColParent) + 2;
-        drawIcon(p, IconId::PickWhip, QRectF(px, y + 4, 13, 13),
+        drawIcon(p, IconId::PickWhip, QRectF(px, y + 4.0, 13.0, 13.0),
                  is_valid_entity_id(layer.parent_id) ? kAccentBlue : kTextMuted);
         QString parentText = "None";
         if (is_valid_entity_id(layer.parent_id)) {
@@ -1241,7 +1289,7 @@ struct TimelineWidget::Impl final : QObject {
         p.drawPolygon(ptri);
         p.setBrush(Qt::NoBrush);
 
-        // Temporal Layer Duration Bar (when Graph Editor is hidden)
+        // Authentic AE Full-Bleed Layer Duration Bar (when Graph Editor is hidden)
         if (!graphVisible && rEdge > split) {
             TimeTicks inT = layer.in_point;
             TimeTicks outT = layer.out_point;
@@ -1256,11 +1304,25 @@ struct TimelineWidget::Impl final : QObject {
             const int x1 = std::clamp(timeToX(inT), split, rEdge);
             const int x2 = std::clamp(timeToX(outT), split, rEdge);
             const int barW = std::max(4, x2 - x1);
-            const QRect barRect(x1, y + 3, barW, kTimelineRowHeight - 6);
-            p.fillRect(barRect, selected ? labelPal.barSelected : labelPal.bar);
-            p.setBrush(Qt::NoBrush);
-            p.setPen(selected ? kAccentBlue : QColor("#242424"));
-            p.drawRect(barRect.adjusted(0, 0, -1, -1));
+            const int barY = y + 1;
+            const int barH = kTimelineRowHeight - 2;
+            const QColor barFill = selected ? labelPal.barSelected : labelPal.bar;
+
+            // Full-bleed solid pastel bar + AE 2px lighter top bevel + 1px dark bottom/side hairline
+            p.fillRect(x1, barY, barW, barH, barFill);
+            if (barW > 2) {
+                p.fillRect(x1 + 1, barY, barW - 2, 2, barFill.lighter(118));
+                p.fillRect(x1 + 1, barY + barH - 1, barW - 2, 1, barFill.darker(126));
+            }
+            p.setPen(QColor("#232323"));
+            p.drawLine(x1, barY, x1, barY + barH - 1);
+            p.drawLine(x1 + barW - 1, barY, x1 + barW - 1, barY + barH - 1);
+
+            // Subtle in/out endpoint handle ticks on bar edges
+            if (barW > 14) {
+                p.fillRect(x1 + 1, barY + 2, 2, barH - 3, barFill.lighter(128));
+                p.fillRect(x1 + barW - 3, barY + 2, 2, barH - 3, barFill.darker(118));
+            }
 
             // Layer summary keyframe dots on layer bar
             if (row.layerIndex >= 0 && row.layerIndex < static_cast<int>(layerKeys.size())) {
@@ -1336,29 +1398,35 @@ struct TimelineWidget::Impl final : QObject {
         // Stopwatch + Property Name
         const int px = colLeft(kColName) + 14 * row.indent + 8;
         const bool animated = !prop->keyframes.empty();
-        drawIcon(p, IconId::Stopwatch, QRectF(px, y + 4, 13, 13),
+        drawIcon(p, IconId::Stopwatch, QRectF(px, y + 4.0, 13.0, 13.0),
                  animated ? kAccentBlue : kTextMuted, animated);
         p.setFont(uiSmall);
         p.setPen(propSelected ? kTextPrimary : kTextSecondary);
         p.drawText(QRect(px + 16, y, std::max(20, colLeft(kColMode) - px - 20), kTimelineRowHeight),
                    Qt::AlignVCenter | Qt::AlignLeft, row.label);
 
-        // Inline scrubbable numeric values in Mode..Parent columns
+        // Authentic AE Pure #629ef2 Blue Inline Scrubbable Numeric Values
         const auto boxes = propertyValueBoxes(row, y);
         const bool multiDim = boxes.size() > 1;
         p.setFont(mono);
-        for (const auto& b : boxes) {
-            const QColor valColor = multiDim ? axisColor(static_cast<std::size_t>(b.component)) : kAccentBlue;
-            p.setPen(valColor);
+        for (std::size_t bi = 0; bi < boxes.size(); ++bi) {
+            const auto& b = boxes[bi];
             QString txt;
             if (row.unitSuffix == "\u00b0" && !multiDim) {
                 const int turns = static_cast<int>(std::trunc(b.value / 360.0));
                 const double rem = std::fmod(b.value, 360.0);
                 txt = QString("%1x%2%3\u00b0").arg(turns).arg(rem >= 0.0 ? "+" : "").arg(rem, 0, 'f', 1);
             } else {
-                txt = QString::number(b.value, 'f', 1) + row.unitSuffix;
+                const bool showUnit = (!multiDim || bi + 1 == boxes.size());
+                txt = QString::number(b.value, 'f', 1) + (showUnit ? row.unitSuffix : QString());
             }
-            p.drawText(b.rect.adjusted(2, 0, -2, 0), Qt::AlignVCenter | Qt::AlignLeft, txt);
+            p.setPen(kAccentBlue);
+            p.drawText(b.rect.adjusted(2, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft, txt);
+            if (multiDim && bi + 1 < boxes.size()) {
+                const int tw = p.fontMetrics().horizontalAdvance(txt);
+                p.setPen(kTextMuted);
+                p.drawText(b.rect.left() + 2 + tw, y + kTimelineRowHeight - 6, ",");
+            }
         }
 
         // Temporal keyframes on property row (when Graph Editor is hidden)
@@ -1389,12 +1457,35 @@ struct TimelineWidget::Impl final : QObject {
         const int split = trackStart();
         const int rEdge = rightEdge();
 
-        // Track canvas background (work area vs outside work area)
+        // Track canvas background (work area vs outside work area + subtle vertical second gridlines)
         if (!graphVisible && rEdge > split) {
             p.fillRect(split, kHeaderTotal, rEdge - split, view.height() - kHeaderTotal, kBgTrackOutside);
-            const int waL = std::clamp(timeToX(comp->work_area_start), split, rEdge);
-            const int waR = std::clamp(timeToX(comp->work_area_end), split, rEdge);
+            const TimeTicks waStartT = (dragMode == DragMode::WorkAreaStart || dragMode == DragMode::WorkAreaEnd)
+                ? dragWorkAfterStart : comp->work_area_start;
+            const TimeTicks waEndT = (dragMode == DragMode::WorkAreaStart || dragMode == DragMode::WorkAreaEnd)
+                ? dragWorkAfterEnd : comp->work_area_end;
+            const int waL = std::clamp(timeToX(waStartT), split, rEdge);
+            const int waR = std::clamp(timeToX(waEndT), split, rEdge);
             p.fillRect(waL, kHeaderTotal, std::max(0, waR - waL), view.height() - kHeaderTotal, kBgTrackArea);
+
+            // Subtle vertical major-second grid lines matching Time Ruler
+            const TimeTicks span = std::max<TimeTicks>(1, viewEnd - viewStart);
+            const double fps = std::max(1.0, comp->frame_rate.value());
+            const double visibleSeconds = static_cast<double>(span) / static_cast<double>(kTicksPerSecond);
+            const int pixelW = std::max(1, rEdge - split - 18);
+            const double pxPerSec = static_cast<double>(pixelW) / std::max(0.01, visibleSeconds);
+            const auto [majorFrames, minorFrames] = computeRulerSteps(pxPerSec, fps);
+            (void)minorFrames;
+
+            const std::int64_t startF = frame_from_ticks(viewStart, comp->frame_rate);
+            const std::int64_t endF = frame_from_ticks(viewEnd, comp->frame_rate) + 1;
+            const std::int64_t firstF = (startF / majorFrames) * majorFrames;
+            p.setPen(QColor("#3f3f3f"));
+            for (std::int64_t f = firstF; f <= endF; f += majorFrames) {
+                const int gx = timeToX(ticks_from_frame(f, comp->frame_rate));
+                if (gx > split && gx < rEdge)
+                    p.drawLine(gx, kHeaderTotal, gx, view.height());
+            }
         }
 
         // Paint only visible rows (virtualized for 2,000+ layers)
@@ -1414,9 +1505,13 @@ struct TimelineWidget::Impl final : QObject {
             else
                 paintPropertyRow(p, row, y);
 
-            // Subtle row hairline
+            // Subtle horizontal row hairlines (slightly softer on track canvas)
             p.setPen(kBorderDivider);
-            p.drawLine(0, y + kTimelineRowHeight - 1, graphVisible ? split : rEdge, y + kTimelineRowHeight - 1);
+            p.drawLine(0, y + kTimelineRowHeight - 1, split, y + kTimelineRowHeight - 1);
+            if (!graphVisible && rEdge > split) {
+                p.setPen(QColor("#303030"));
+                p.drawLine(split + 1, y + kTimelineRowHeight - 1, rEdge, y + kTimelineRowHeight - 1);
+            }
         }
 
         // Vertical column hairlines (ultra-subtle AE dividers)
@@ -1631,39 +1726,31 @@ struct TimelineWidget::Impl final : QObject {
         const int split = trackStart();
         const int rEdge = rightEdge();
 
-        // Top bar interactions
+        // Row 2: Top bar interactions (y = 0..36)
         if (pos.y() < kTopBarHeight) {
-            if (graphBtnRect.contains(pos)) {
-                view.setGraphVisible(!graphVisible);
-                return true;
-            }
             if (shyMasterRect.contains(pos)) {
                 shyMaster = !shyMaster;
                 rebuildRows();
                 view.update();
                 return true;
             }
-            if (pos.x() < 116) {
+            if (frameBlendMasterRect.contains(pos)) {
+                frameBlendMaster = !frameBlendMaster;
+                view.update();
+                return true;
+            }
+            if (motionBlurMasterRect.contains(pos)) {
+                motionBlurMaster = !motionBlurMaster;
+                view.update();
+                return true;
+            }
+            if (pos.x() < 114) {
                 dragMode = DragMode::ScrubTimecode;
                 dragStartX = pos.x();
                 dragStartTime = session.playhead();
                 return true;
             }
             if (pos.x() >= split && pos.x() <= rEdge) {
-                const int waL = timeToX(comp->work_area_start);
-                const int waR = timeToX(comp->work_area_end);
-                if (pos.y() >= 16 && std::abs(pos.x() - waL) <= 7) {
-                    dragMode = DragMode::WorkAreaStart;
-                    dragWorkBeforeStart = comp->work_area_start;
-                    dragWorkBeforeEnd = comp->work_area_end;
-                    return true;
-                }
-                if (pos.y() >= 16 && std::abs(pos.x() - waR) <= 7) {
-                    dragMode = DragMode::WorkAreaEnd;
-                    dragWorkBeforeStart = comp->work_area_start;
-                    dragWorkBeforeEnd = comp->work_area_end;
-                    return true;
-                }
                 dragMode = DragMode::ScrubRuler;
                 session.seek(xToTime(pos.x(), session.snapping()));
                 return true;
@@ -1671,8 +1758,29 @@ struct TimelineWidget::Impl final : QObject {
             return true;
         }
 
-        // Column header interactions (column divider resize)
+        // Row 3: Column header (Left) & AE Work Area Bar (Right) (y = 36..56)
         if (pos.y() < kHeaderTotal) {
+            if (pos.x() >= split && pos.x() <= rEdge && event->button() == Qt::LeftButton) {
+                const int waL = timeToX(comp->work_area_start);
+                const int waR = timeToX(comp->work_area_end);
+                if (std::abs(pos.x() - waL) <= 8) {
+                    dragMode = DragMode::WorkAreaStart;
+                    dragWorkBeforeStart = comp->work_area_start;
+                    dragWorkBeforeEnd = comp->work_area_end;
+                    dragWorkAfterStart = comp->work_area_start;
+                    dragWorkAfterEnd = comp->work_area_end;
+                    return true;
+                }
+                if (std::abs(pos.x() - waR) <= 8) {
+                    dragMode = DragMode::WorkAreaEnd;
+                    dragWorkBeforeStart = comp->work_area_start;
+                    dragWorkBeforeEnd = comp->work_area_end;
+                    dragWorkAfterStart = comp->work_area_start;
+                    dragWorkAfterEnd = comp->work_area_end;
+                    return true;
+                }
+                return true;
+            }
             const int div = dividerAt(pos.x());
             if (div >= 0 && event->button() == Qt::LeftButton) {
                 dragMode = DragMode::ResizeColumn;
@@ -1970,22 +2078,33 @@ struct TimelineWidget::Impl final : QObject {
         dragCursor = pos;
 
         if (dragMode == DragMode::None) {
-            // Update hover cursor
-            if (pos.y() >= kTopBarHeight && pos.y() < kHeaderTotal && dividerAt(pos.x()) >= 0) {
-                view.setCursor(Qt::SplitHCursor);
-                return true;
+            const int split = trackStart();
+            // Update hover cursor on column dividers and Work Area bracket tabs
+            if (pos.y() >= kTopBarHeight && pos.y() < kHeaderTotal) {
+                if (pos.x() < split && dividerAt(pos.x()) >= 0) {
+                    view.setCursor(Qt::SplitHCursor);
+                    return true;
+                }
+                if (pos.x() >= split) {
+                    const int waL = timeToX(comp->work_area_start);
+                    const int waR = timeToX(comp->work_area_end);
+                    if (std::abs(pos.x() - waL) <= 8 || std::abs(pos.x() - waR) <= 8) {
+                        view.setCursor(Qt::SizeHorCursor);
+                        return true;
+                    }
+                }
             }
             const int rIdx = rowAtY(pos.y());
             if (rIdx >= 0) {
                 const auto& row = rows[static_cast<std::size_t>(rIdx)];
-                if (row.kind == DisplayRow::Kind::Property && pos.x() < trackStart()) {
+                if (row.kind == DisplayRow::Kind::Property && pos.x() < split) {
                     for (const auto& box : propertyValueBoxes(row, rowTopY(rIdx))) {
                         if (box.rect.contains(pos)) {
                             view.setCursor(Qt::SizeHorCursor);
                             return true;
                         }
                     }
-                } else if (row.kind == DisplayRow::Kind::Layer && !graphVisible && pos.x() >= trackStart()) {
+                } else if (row.kind == DisplayRow::Kind::Layer && !graphVisible && pos.x() >= split) {
                     const auto& layer = comp->layers[static_cast<std::size_t>(row.layerIndex)];
                     if (std::abs(pos.x() - timeToX(layer.in_point)) <= 6
                         || std::abs(pos.x() - timeToX(layer.out_point)) <= 6) {
@@ -2211,11 +2330,25 @@ struct TimelineWidget::Impl final : QObject {
         case QEvent::ToolTip: {
             const auto* help = static_cast<QHelpEvent*>(event);
             const QPoint pos = help->pos();
-            if (pos.y() < kTopBarHeight && graphBtnRect.contains(pos)) {
-                QToolTip::showText(help->globalPos(), "Graph Editor — Toggle inline Value/Speed Graph", &view);
-                return true;
+            if (pos.y() < kTopBarHeight) {
+                if (shyMasterRect.contains(pos)) {
+                    QToolTip::showText(help->globalPos(), "Hides all layers for which the Shy switch is set", &view);
+                    return true;
+                }
+                if (frameBlendMasterRect.contains(pos)) {
+                    QToolTip::showText(help->globalPos(), "Enables Frame Blending for all layers with the Frame Blending switch set", &view);
+                    return true;
+                }
+                if (motionBlurMasterRect.contains(pos)) {
+                    QToolTip::showText(help->globalPos(), "Enables Motion Blur for all layers with the Motion Blur switch set", &view);
+                    return true;
+                }
             }
             if (pos.y() >= kTopBarHeight && pos.y() < kHeaderTotal) {
+                if (pos.x() >= trackStart()) {
+                    QToolTip::showText(help->globalPos(), "Work Area \u2014 Drag blue bracket tabs to set preview/render range", &view);
+                    return true;
+                }
                 static constexpr std::array<const char*, kColCount> tips{
                     "Video (Visibility)", "Audio", "Solo", "Lock", "Layer Name",
                     "Shy", "Collapse Transformations", "Quality (Best / Draft)",
@@ -2258,6 +2391,8 @@ struct TimelineWidget::Impl final : QObject {
     QWidget* graphWidget{nullptr};
     bool graphVisible{false};
     bool shyMaster{false};
+    bool frameBlendMaster{false};
+    bool motionBlurMaster{true};
     QString searchFilter;
 
     std::array<int, kColCount> widths = kDefaultWidths;
@@ -2269,8 +2404,9 @@ struct TimelineWidget::Impl final : QObject {
     TimeTicks viewStart{0};
     TimeTicks viewEnd{1};
 
-    QRect graphBtnRect;
     QRect shyMasterRect;
+    QRect frameBlendMasterRect;
+    QRect motionBlurMasterRect;
 
     DragMode dragMode{DragMode::None};
     int dragColumn{-1};
@@ -2302,6 +2438,7 @@ struct TimelineWidget::Impl final : QObject {
     QPoint pickWhipOrigin;
     QPoint dragCursor;
 
+    QFont uiMicro;
     QFont uiSmall;
     QFont uiRegular;
     QFont uiBold;
@@ -2397,7 +2534,7 @@ QRect TimelineWidget::rulerAreaRect() const
 {
     const int s = impl_->trackStart();
     const int r = impl_->rightEdge();
-    return QRect(s, 0, std::max(0, r - s), kTopBarHeight);
+    return QRect(s, kTimeNavHeight, std::max(0, r - s), kTopBarHeight - kTimeNavHeight);
 }
 
 int TimelineWidget::timeToX(TimeTicks time) const

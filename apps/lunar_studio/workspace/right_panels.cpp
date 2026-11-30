@@ -161,14 +161,14 @@ QWidget* makePropertiesPanel(StudioSession& session)
     grid->setHorizontalSpacing(6);
     grid->setVerticalSpacing(2);
 
-    auto* anchorX = makeScrubField(-50000, 50000, 1.0, "", kAxisX, gridHost);
-    auto* anchorY = makeScrubField(-50000, 50000, 1.0, "", kAxisY, gridHost);
-    auto* posX = makeScrubField(-50000, 50000, 1.0, "", kAxisX, gridHost);
+    auto* anchorX = makeScrubField(-50000, 50000, 1.0, "", kAccentBlue, gridHost);
+    auto* anchorY = makeScrubField(-50000, 50000, 1.0, "", kAccentBlue, gridHost);
+    auto* posX = makeScrubField(-50000, 50000, 1.0, "", kAccentBlue, gridHost);
     posX->setObjectName("properties-pos-x");
-    auto* posY = makeScrubField(-50000, 50000, 1.0, "", kAxisY, gridHost);
+    auto* posY = makeScrubField(-50000, 50000, 1.0, "", kAccentBlue, gridHost);
     posY->setObjectName("properties-pos-y");
-    auto* scaleX = makeScrubField(-10000, 10000, 0.5, "%", kAxisX, gridHost);
-    auto* scaleY = makeScrubField(-10000, 10000, 0.5, "%", kAxisY, gridHost);
+    auto* scaleX = makeScrubField(-10000, 10000, 0.5, "%", kAccentBlue, gridHost);
+    auto* scaleY = makeScrubField(-10000, 10000, 0.5, "%", kAccentBlue, gridHost);
     auto* rotZ = makeScrubField(-36000, 36000, 0.5, "\u00b0", kAccentBlue, gridHost);
     auto* opacity = makeScrubField(0.0, 100.0, 0.5, "%", kAccentBlue, gridHost);
     opacity->setObjectName("properties-opacity");

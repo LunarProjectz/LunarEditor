@@ -67,25 +67,42 @@ inline LayerLabelPalette layerLabelForKind(LayerKind kind)
 {
     switch (kind) {
     case LayerKind::Solid:
-        return {QColor("#7e3a32"), QColor("#994941"), QColor("#c45b50"), "Red"};
+        return {QColor("#7c403a"), QColor("#965049"), QColor("#c95d53"), "Red"};
     case LayerKind::Null:
-        return {QColor("#7e3a32"), QColor("#994941"), QColor("#d94c42"), "Red"};
+        return {QColor("#7d403b"), QColor("#98524c"), QColor("#d65147"), "Red"};
     case LayerKind::Adjustment:
-        return {QColor("#7d6e54"), QColor("#968466"), QColor("#b8a178"), "Sandstone"};
+        return {QColor("#8c7a60"), QColor("#a69376"), QColor("#bfa986"), "Sandstone"};
     case LayerKind::Precomp:
-        return {QColor("#695b48"), QColor("#82715a"), QColor("#a89376"), "Sandstone"};
+        return {QColor("#786d8f"), QColor("#9285ab"), QColor("#a293bd"), "Lavender"};
     case LayerKind::Text:
-        return {QColor("#7a4452"), QColor("#945566"), QColor("#bf6e82"), "Rose"};
+        return {QColor("#874e5f"), QColor("#a36275"), QColor("#c4788e"), "Rose"};
     case LayerKind::Shape:
-        return {QColor("#436a7a"), QColor("#548396"), QColor("#6ba4bd"), "Cyan"};
+        return {QColor("#4d7588"), QColor("#618fa6"), QColor("#73acc7"), "Cyan"};
     case LayerKind::Camera3D:
-        return {QColor("#70506b"), QColor("#8a6484"), QColor("#b384ab"), "Lavender"};
+        return {QColor("#7b5a78"), QColor("#967192"), QColor("#b88eb3"), "Purple"};
     case LayerKind::Light3D:
-        return {QColor("#7d6a3d"), QColor("#99824c"), QColor("#c9ad63"), "Yellow"};
+        return {QColor("#8a7444"), QColor("#a68d56"), QColor("#cfb270"), "Yellow"};
     case LayerKind::Footage:
     default:
-        return {QColor("#4e6a73"), QColor("#61838e"), QColor("#7ea9b8"), "Aqua"};
+        return {QColor("#577882"), QColor("#6b919c"), QColor("#82aebc"), "Aqua"};
     }
+}
+
+// Assigns distinct authentic AE 2026 pastel labels across Solid layers in a comp while preserving kind-specific labels.
+inline LayerLabelPalette layerLabelForLayer(LayerKind kind, int layerIndex)
+{
+    if (kind != LayerKind::Solid)
+        return layerLabelForKind(kind);
+    static const LayerLabelPalette kAePastelLabels[6] = {
+        {QColor("#874e5f"), QColor("#a36275"), QColor("#c4788e"), "Rose"},
+        {QColor("#4d7588"), QColor("#618fa6"), QColor("#73acc7"), "Cyan"},
+        {QColor("#786d8f"), QColor("#9285ab"), QColor("#a293bd"), "Lavender"},
+        {QColor("#577882"), QColor("#6b919c"), QColor("#82aebc"), "Aqua"},
+        {QColor("#516b8c"), QColor("#6583a8"), QColor("#7ca0cc"), "Blue"},
+        {QColor("#8c7a60"), QColor("#a69376"), QColor("#bfa986"), "Sandstone"},
+    };
+    const int idx = ((layerIndex % 6) + 6) % 6;
+    return kAePastelLabels[idx];
 }
 
 inline QColor axisColor(std::size_t component)
@@ -102,13 +119,13 @@ inline QColor axisColor(std::size_t component)
 inline constexpr int kRowHeight = 19;
 inline constexpr int kHeaderHeight = 20;
 inline constexpr int kTabHeight = 22;
-inline constexpr int kToolbarHeight = 31;
+inline constexpr int kToolbarHeight = 34;
 inline constexpr int kViewerStripHeight = 24;
 inline constexpr int kGraphToolbarHeight = 22;
 inline constexpr int kTimelineFooterHeight = 22;
 inline constexpr int kFontPx = 11;
 inline constexpr int kSmallFontPx = 10;
-inline constexpr int kTimecodeFontPx = 15;
+inline constexpr int kTimecodeFontPx = 17;
 
 inline QFont uiFont(int pixelSize = kFontPx, QFont::Weight weight = QFont::Normal)
 {

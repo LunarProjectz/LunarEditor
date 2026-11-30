@@ -17,6 +17,7 @@
 #include <QCursor>
 #include <QDockWidget>
 #include <QElapsedTimer>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QKeyEvent>
@@ -483,23 +484,47 @@ std::unique_ptr<QMainWindow> makeWorkspace()
         }
     });
 
-    // Main AE 2026 Application Toolbar (31px seamless #323232 strip)
+    // Main AE 2026 Application Toolbar (32px strip + 2px #1d1d1d gutter, mathematically centered)
     auto* toolbar = window->addToolBar("Tools");
     toolbar->setObjectName("Workspace");
     toolbar->setMovable(false);
+    toolbar->setContentsMargins(0, 0, 0, 0);
     toolbar->setFixedHeight(kToolbarHeight);
-    toolbar->setIconSize(QSize(15, 15));
+    if (auto* tbLayout = toolbar->layout()) {
+        tbLayout->setContentsMargins(0, 0, 0, 0);
+        tbLayout->setSpacing(0);
+    }
+
+    auto* strip = new QWidget(toolbar);
+    strip->setObjectName("ae-toolbar-strip");
+    strip->setFixedHeight(kToolbarHeight - 2);
+    strip->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    strip->setStyleSheet("QWidget#ae-toolbar-strip { background: transparent; }");
+    auto* stripLayout = new QHBoxLayout(strip);
+    stripLayout->setContentsMargins(8, 0, 8, 0);
+    stripLayout->setSpacing(3);
+    toolbar->addWidget(strip);
+
+    const auto addStripSep = [strip, stripLayout] {
+        auto* sep = new QFrame(strip);
+        sep->setFrameShape(QFrame::VLine);
+        sep->setFixedSize(1, 16);
+        sep->setStyleSheet("background: #464646; border: 0;");
+        stripLayout->addSpacing(3);
+        stripLayout->addWidget(sep, 0, Qt::AlignVCenter);
+        stripLayout->addSpacing(3);
+    };
 
     // Quiet AE-style rounded Lr app badge on far left
-    auto* brand = new QLabel("Lr", toolbar);
+    auto* brand = new QLabel("Lr", strip);
     brand->setObjectName("toolbar-brand");
     brand->setAlignment(Qt::AlignCenter);
-    brand->setFixedSize(20, 20);
+    brand->setFixedSize(21, 21);
     brand->setStyleSheet(
         "QLabel#toolbar-brand { background: #1c2c42; color: #7cb2ff; border: 1px solid #2f4c73;"
-        " border-radius: 3px; font-weight: 700; font-size: 10px; }");
-    toolbar->addWidget(brand);
-    toolbar->addSeparator();
+        " border-radius: 4px; font-weight: 700; font-size: 10px; }");
+    stripLayout->addWidget(brand, 0, Qt::AlignVCenter);
+    addStripSep();
 
     auto* toolGroup = new QActionGroup(toolbar);
     toolGroup->setExclusive(true);
@@ -523,45 +548,47 @@ std::unique_ptr<QMainWindow> makeWorkspace()
 
     QHash<int, QToolButton*> toolButtons;
     const auto addToolBtn = [&](StudioSession::Tool t, IconId icon, const char* objName, const char* tip) {
-        auto* btn = new QToolButton(toolbar);
+        auto* btn = new QToolButton(strip);
         btn->setObjectName(objName);
         btn->setProperty("aeTool", true);
         btn->setToolTip(tip);
-        btn->setIcon(makeIcon(icon, 15, kTextSecondary, kAccentBlue));
-        btn->setIconSize(QSize(15, 15));
+        btn->setIcon(makeIcon(icon, 16, kTextPrimary, Qt::white));
+        btn->setIconSize(QSize(16, 16));
         btn->setCheckable(true);
-        btn->setFixedSize(25, 23);
+        btn->setFixedSize(26, 24);
         QObject::connect(btn, &QToolButton::clicked, session, [session, t] { session->setActiveTool(t); });
-        toolbar->addWidget(btn);
+        stripLayout->addWidget(btn, 0, Qt::AlignVCenter);
         toolButtons.insert(static_cast<int>(t), btn);
         return btn;
     };
 
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 6; ++i) {
         addToolBtn(toolDefs[static_cast<std::size_t>(i)].tool,
                    toolDefs[static_cast<std::size_t>(i)].icon,
                    toolDefs[static_cast<std::size_t>(i)].objName,
                    toolDefs[static_cast<std::size_t>(i)].tip);
+        if (i == 2 || i == 5)
+            addStripSep();
+    }
 
-    // Shape tool with flyout menu (Rectangle / Ellipse / Star)
+    // Shape tool with clean long-press flyout menu (no Fusion split box — corner micro-triangle drawn in icon)
     auto* shapeBtn = addToolBtn(StudioSession::Tool::Shape, IconId::ShapeRect, "tool-shape",
                                 "Shape Tool (Q) \u2014 Hold for Rectangle/Ellipse/Star");
-    shapeBtn->setPopupMode(QToolButton::MenuButtonPopup);
-    shapeBtn->setFixedWidth(30);
+    shapeBtn->setPopupMode(QToolButton::DelayedPopup);
     auto* shapeMenu = new QMenu(shapeBtn);
     QObject::connect(shapeMenu->addAction(makeIcon(IconId::ShapeRect, 14), "Rectangle Tool (Q)"), &QAction::triggered, shapeBtn,
                      [session, shapeBtn] {
-                         shapeBtn->setIcon(makeIcon(IconId::ShapeRect, 15, kTextSecondary, kAccentBlue));
+                         shapeBtn->setIcon(makeIcon(IconId::ShapeRect, 16, kTextPrimary, Qt::white));
                          session->setActiveTool(StudioSession::Tool::Shape);
                      });
     QObject::connect(shapeMenu->addAction(makeIcon(IconId::ShapeEllipse, 14), "Ellipse Tool (Q)"), &QAction::triggered, shapeBtn,
                      [session, shapeBtn] {
-                         shapeBtn->setIcon(makeIcon(IconId::ShapeEllipse, 15, kTextSecondary, kAccentBlue));
+                         shapeBtn->setIcon(makeIcon(IconId::ShapeEllipse, 16, kTextPrimary, Qt::white));
                          session->setActiveTool(StudioSession::Tool::Shape);
                      });
     QObject::connect(shapeMenu->addAction(makeIcon(IconId::ShapeStar, 14), "Star Tool (Q)"), &QAction::triggered, shapeBtn,
                      [session, shapeBtn] {
-                         shapeBtn->setIcon(makeIcon(IconId::ShapeStar, 15, kTextSecondary, kAccentBlue));
+                         shapeBtn->setIcon(makeIcon(IconId::ShapeStar, 16, kTextPrimary, Qt::white));
                          session->setActiveTool(StudioSession::Tool::Shape);
                      });
     shapeBtn->setMenu(shapeMenu);
@@ -569,10 +596,10 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     addToolBtn(toolDefs[6].tool, toolDefs[6].icon, toolDefs[6].objName, toolDefs[6].tip);
     addToolBtn(toolDefs[7].tool, toolDefs[7].icon, toolDefs[7].objName, toolDefs[7].tip);
 
-    toolbar->addSeparator();
+    addStripSep();
 
     // Snapping toggle button (flat AE tool style)
-    auto* snapBtn = new QToolButton(toolbar);
+    auto* snapBtn = new QToolButton(strip);
     snapBtn->setObjectName("tool-snapping");
     snapBtn->setProperty("aeFlat", true);
     snapBtn->setToolTip("Toggle Frame & Guide Snapping");
@@ -587,7 +614,7 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     QObject::connect(session, &StudioSession::snappingChanged, snapBtn, [session, snapBtn] {
         snapBtn->setChecked(session->snapping());
     });
-    toolbar->addWidget(snapBtn);
+    stripLayout->addWidget(snapBtn, 0, Qt::AlignVCenter);
 
     const auto syncToolButtons = [session, toolButtons] {
         const int active = static_cast<int>(session->activeTool());
@@ -598,20 +625,17 @@ std::unique_ptr<QMainWindow> makeWorkspace()
     syncToolButtons();
 
     // Right-aligned AE 2026 Workspace Switcher Tabs (Default | Animation | Effects)
-    auto* spacer = new QWidget(toolbar);
-    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    spacer->setStyleSheet("background: transparent;");
-    toolbar->addWidget(spacer);
+    stripLayout->addStretch(1);
 
-    const auto makeWsBtn = [toolbar](const QString& label, const QString& objName, bool active = false) {
-        auto* btn = new QToolButton(toolbar);
+    const auto makeWsBtn = [strip, stripLayout](const QString& label, const QString& objName, bool active = false) {
+        auto* btn = new QToolButton(strip);
         btn->setObjectName(objName);
         btn->setProperty("workspaceTab", true);
         btn->setText(label);
         btn->setCheckable(true);
         btn->setChecked(active);
-        btn->setFixedHeight(26);
-        toolbar->addWidget(btn);
+        btn->setFixedHeight(kToolbarHeight - 2);
+        stripLayout->addWidget(btn, 0, Qt::AlignVCenter);
         return btn;
     };
 
@@ -653,15 +677,15 @@ std::unique_ptr<QMainWindow> makeWorkspace()
                          updateFocusedDock(effects);
                      });
 
-    toolbar->addSeparator();
-    auto* resetBtn = new QToolButton(toolbar);
+    addStripSep();
+    auto* resetBtn = new QToolButton(strip);
     resetBtn->setObjectName("ws-reset-btn");
     resetBtn->setProperty("aeFlat", true);
     resetBtn->setText("Reset");
     resetBtn->setToolTip("Reset Workspace to Default Layout");
-    resetBtn->setFixedHeight(21);
+    resetBtn->setFixedHeight(22);
     QObject::connect(resetBtn, &QToolButton::clicked, resetAct, &QAction::trigger);
-    toolbar->addWidget(resetBtn);
+    stripLayout->addWidget(resetBtn, 0, Qt::AlignVCenter);
 
     return window;
 }
