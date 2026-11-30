@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2.
-- Current task: M0 complete; M1.1 is next.
-- Build / CTest: macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 19/19 CTest entries (15 Catch2 cases + 4 CLI checks).
+- Completed tasks: M0.1, M0.2, M1.1.
+- Current task: M1.2 is next.
+- Build / CTest: macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 101/101 CTest entries (72 core + 10 portable-time + 19 CLI).
 - Golden Frame PSNR: not applicable; no GPU/shader changes.
-- REA findings: none; no ambiguous AE behavior encountered.
-- Next step: implement M1.1 core data model and comprehensive unit tests.
+- REA findings: none; M1.1 used original schema/math from the spec.
+- Next step: implement M1.2 exact Cubic Bezier Value/Speed Graph evaluation and spatial paths.
 
 ## Session entries
 
@@ -51,3 +51,22 @@ Session in progress on branch `overnight/lunar-build`.
 - Removed the overly restrictive toolchain guard; `find_package(Catch2 REQUIRED)` remains authoritative.
 - Moved the machine-specific Website ignore from tracked `.gitignore` to `.git/info/exclude`.
 - Re-ran Debug and Release: zero-warning builds and 19/19 tests in both.
+
+### 2026-11-29 21:30 CST — M1.1 started
+
+- Checked `docs/RESEARCH_NOTES.md`; no prior REA evidence exists.
+- No REA investigation is required: M1.1 defines LunarEditor's original schema, integer time helpers, and validation invariants rather than an undocumented AE binary layout.
+- Designing the API and edge-case matrix before writing failing tests.
+- Locked M1.1 scope to value types, global nonzero IDs, finite-value/keyframe/reference validation, and overflow-safe time helpers. No evaluation, JSON, commands, snapshots, enum string mapping, or mask animation semantics beyond data storage.
+- Documented time policy: round-half-away-from-zero with saturation for `ticks_from_frame`/`frame_from_ticks`; 29.97/59.94 cannot have exact integer ticks at 254,016,000 ticks/second. This is a LunarEditor math policy, not an AE binary-format claim, so REA is not required.
+
+### 2026-11-29 22:15 CST — M1.1 complete
+
+- Added `libs/lunar_core` with public time, ID, value, keyframe, scene, project, validation, and umbrella headers.
+- Implemented process-global nonzero IDs, exact variant factories, fixed 256-sample CurveLUT storage, full layer/comp/project value types, and deterministic validation for finite values, keyframe order, IDs, references, and cycles.
+- Implemented overflow-safe time conversion with native 128-bit math, MSVC intrinsics, and a portable fallback; documented round-half-away-from-zero and saturation.
+- Added 72 core Catch2 cases plus 10 portable-time cases. Existing 19 CLI cases remain green.
+- Independent review found no blockers; follow-up added ProjectState ID duplicate detection, validation-scope docs, and CMake coverage for the portable path.
+- Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 101/101.
+- Implementation subagent also reported standalone ASan/UBSan 71/71 and byte-identical native/portable conversion probes.
+- MSVC x64 remains unexecuted on this macOS host; Windows CI is the first verification of the intrinsic branch.

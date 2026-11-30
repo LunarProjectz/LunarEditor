@@ -21,6 +21,7 @@ else()
     add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 endif()
 
+add_subdirectory(libs/lunar_core)
 add_subdirectory(apps/lunar_cli)
 
 if(BUILD_TESTING)

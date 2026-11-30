@@ -7,7 +7,7 @@
 - [x] **M0.2** Configure Catch2 test target (`tests/unit`) and headless `lunar_cli` skeleton. Verify clean zero-warning build + `ctest` pass. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 19/19 tests (15 Catch2 cases + 4 executable checks); Windows presets are defined but not run on this host.
 
 ## Milestone 1: Core Data Model (`libs/lunar_core`)
-- [ ] **M1.1** Implement `TimeTicks`, `RationalFps`, `EntityId`, `PropValue`, `Keyframe`, `AnimatedProperty`, `LayerState`, `CompState`, `ProjectState`.
+- [x] **M1.1** Implement `TimeTicks`, `RationalFps`, `EntityId`, `PropValue`, `Keyframe`, `AnimatedProperty`, `LayerState`, `CompState`, `ProjectState`. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 101/101 tests (72 core + 10 portable-time + 19 existing); standalone ASan/UBSan core run passes 71/71; Windows presets remain unrun on this host.
 - [ ] **M1.2** Implement exact Cubic Bezier Value Graph & AE Speed Graph evaluator + unit tests covering ease-in/out, overshoot, hold, and spatial paths.
 - [ ] **M1.3** Implement `CommandStack` (undo/redo + drag coalescing), lock-free `SceneSnapshot` publishing, and `.lunarproj` JSON roundtrip serialization + unit tests.
 

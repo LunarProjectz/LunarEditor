@@ -1,8 +1,3 @@
-if(BUILD_TESTING AND NOT CMAKE_TOOLCHAIN_FILE)
-    message(FATAL_ERROR
-        "Catch2 tests require vcpkg manifest mode. Set VCPKG_ROOT to the vcpkg checkout before configuring.")
-endif()
-
 find_package(Catch2 3 REQUIRED CONFIG)
 
 add_executable(lunar_unit_tests cli_options_test.cpp test_cli_run.cpp)
@@ -14,6 +9,31 @@ catch_discover_tests(lunar_unit_tests
     TEST_PREFIX "unit/"
     DISCOVERY_MODE PRE_TEST
     PROPERTIES LABELS "unit")
+
+add_executable(lunar_core_tests
+    core_time_test.cpp
+    core_entity_id_test.cpp
+    core_values_test.cpp
+    core_keyframe_test.cpp
+    core_scene_test.cpp
+    core_project_test.cpp)
+target_link_libraries(lunar_core_tests PRIVATE lunar_core Catch2::Catch2WithMain)
+catch_discover_tests(lunar_core_tests
+    TEST_PREFIX "unit/core/"
+    DISCOVERY_MODE PRE_TEST
+    PROPERTIES LABELS "unit;core")
+
+add_executable(lunar_core_portable_time_tests
+    core_time_test.cpp
+    ${PROJECT_SOURCE_DIR}/libs/lunar_core/src/time.cpp)
+target_include_directories(lunar_core_portable_time_tests PRIVATE
+    ${PROJECT_SOURCE_DIR}/libs/lunar_core/include)
+target_compile_definitions(lunar_core_portable_time_tests PRIVATE LUNAR_CORE_FORCE_PORTABLE_INT_MATH)
+target_link_libraries(lunar_core_portable_time_tests PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(lunar_core_portable_time_tests
+    TEST_PREFIX "unit/core/portable/"
+    DISCOVERY_MODE PRE_TEST
+    PROPERTIES LABELS "unit;core;portable")
 
 add_test(NAME lunar_cli.help
     COMMAND ${CMAKE_COMMAND}
