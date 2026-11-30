@@ -301,6 +301,26 @@ struct FrameResources {
     }
 };
 
+struct PresentationTarget {
+    WGPUTextureView texture;
+    WGPUTextureFormat format;
+    ViewportExtent surface;
+    ViewportExtent composition;
+    ViewportView view;
+};
+
+struct PresentationUniforms {
+    float x;
+    float y;
+    float width;
+    float height;
+    float tile;
+    std::uint32_t channels;
+    std::uint32_t checkerboard;
+    std::uint32_t padding{0};
+};
+static_assert(sizeof(PresentationUniforms) == 32);
+
 } // namespace
 
 struct RenderExecutor::Impl {
@@ -319,6 +339,9 @@ struct RenderExecutor::Impl {
     WGPUBindGroupLayout compute_params_layout{nullptr};
     WGPUPipelineLayout compute_pipeline_layout{nullptr};
     std::array<WGPUComputePipeline, static_cast<std::size_t>(ComputeEffect::Count)> compute_pipelines{};
+    std::unique_ptr<ShaderModule> presentation_shader;
+    WGPURenderPipeline presentation_pipeline{nullptr};
+    WGPUTextureFormat presentation_format{WGPUTextureFormat_Undefined};
     TextureLease dummy_texture{};
     WGPUTextureView dummy_view{nullptr};
     struct CachedNode {
@@ -379,6 +402,10 @@ struct RenderExecutor::Impl {
     }
 
     void release_pipelines() noexcept {
+        if (presentation_pipeline != nullptr) {
+            wgpuRenderPipelineRelease(presentation_pipeline);
+            presentation_pipeline = nullptr;
+        }
         for (WGPUComputePipeline& pipeline : compute_pipelines) {
             if (pipeline != nullptr) {
                 wgpuComputePipelineRelease(pipeline);
@@ -614,73 +641,42 @@ struct RenderExecutor::Impl {
         return LayoutId::Solid;
     }
 
-    [[nodiscard]] WGPURenderPipeline pipeline_for(ShaderId shader, Precision precision) {
-        const auto precision_index = static_cast<std::size_t>(precision);
-        if (shader == ShaderId::FusedPixelOps) {
-            WGPURenderPipeline& pipeline = fused_pipelines[precision_index];
-            if (pipeline != nullptr) {
-                return pipeline;
-            }
-            WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
-            target.format = texture_format(precision);
-            WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
-            fragment.module = shaders[static_cast<std::size_t>(ShaderId::FusedPixelOps)]->get();
-            fragment.entryPoint = sv("fs_main");
-            fragment.targetCount = 1;
-            fragment.targets = &target;
-            WGPURenderPipelineDescriptor descriptor = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-            descriptor.label = sv("lunar-fused-pipeline");
-            descriptor.layout = fused_pipeline_layout;
-            descriptor.vertex.module = fragment.module;
-            descriptor.vertex.entryPoint = sv("vs_main");
-            descriptor.vertex.bufferCount = 0;
-            descriptor.vertex.buffers = nullptr;
-            descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-            descriptor.primitive.stripIndexFormat = WGPUIndexFormat_Undefined;
-            descriptor.primitive.frontFace = WGPUFrontFace_CCW;
-            descriptor.primitive.cullMode = WGPUCullMode_None;
-            descriptor.multisample.count = 1;
-            descriptor.fragment = &fragment;
-            pipeline = wgpuDeviceCreateRenderPipeline(device->device(), &descriptor);
-            if (pipeline == nullptr) {
-                throw std::runtime_error("failed to create the fused pixel-op pipeline");
-            }
-            return pipeline;
-        }
-
-        const auto shader_index = static_cast<std::size_t>(shader);
-        WGPURenderPipeline& pipeline = pipelines[shader_index][precision_index];
-        if (pipeline != nullptr) {
-            return pipeline;
-        }
-
+    [[nodiscard]] WGPURenderPipeline create_fullscreen_pipeline(
+        WGPUShaderModule shader, WGPUPipelineLayout layout, WGPUTextureFormat format) {
         WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
-        target.format = texture_format(precision);
+        target.format = format;
 
         WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
-        fragment.module = shaders[shader_index]->get();
+        fragment.module = shader;
         fragment.entryPoint = sv("fs_main");
         fragment.targetCount = 1;
         fragment.targets = &target;
 
-        const LayoutId layout_id = layout_for(shader);
         WGPURenderPipelineDescriptor descriptor = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-        descriptor.label = sv("lunar-render-pipeline");
-        descriptor.layout = pipeline_layouts[static_cast<std::size_t>(layout_id)];
-        descriptor.vertex.module = shaders[shader_index]->get();
+        descriptor.label = sv("lunar-fullscreen-pipeline");
+        descriptor.layout = layout;
+        descriptor.vertex.module = shader;
         descriptor.vertex.entryPoint = sv("vs_main");
-        descriptor.vertex.bufferCount = 0;
-        descriptor.vertex.buffers = nullptr;
         descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-        descriptor.primitive.stripIndexFormat = WGPUIndexFormat_Undefined;
-        descriptor.primitive.frontFace = WGPUFrontFace_CCW;
-        descriptor.primitive.cullMode = WGPUCullMode_None;
         descriptor.multisample.count = 1;
         descriptor.fragment = &fragment;
-
-        pipeline = wgpuDeviceCreateRenderPipeline(device->device(), &descriptor);
+        auto pipeline = wgpuDeviceCreateRenderPipeline(device->device(), &descriptor);
         if (pipeline == nullptr) {
-            throw std::runtime_error("failed to create a Dawn render pipeline");
+            throw std::runtime_error("failed to create a Dawn fullscreen pipeline");
+        }
+        return pipeline;
+    }
+
+    [[nodiscard]] WGPURenderPipeline pipeline_for(ShaderId shader, Precision precision) {
+        const auto shader_index = static_cast<std::size_t>(shader);
+        const auto precision_index = static_cast<std::size_t>(precision);
+        const bool fused = shader == ShaderId::FusedPixelOps;
+        auto& pipeline = fused
+            ? fused_pipelines[precision_index] : pipelines[shader_index][precision_index];
+        if (pipeline == nullptr) {
+            const auto layout = fused
+                ? fused_pipeline_layout : pipeline_layouts[static_cast<std::size_t>(layout_for(shader))];
+            pipeline = create_fullscreen_pipeline(shaders[shader_index]->get(), layout, texture_format(precision));
         }
         return pipeline;
     }
@@ -868,6 +864,15 @@ struct RenderExecutor::Impl {
         const void* uniform_data,
         std::size_t uniform_size,
         FrameResources& resources) {
+        return bind_single_texture(input_view(graph, node, 0, node_views), uniform_data,
+                                   uniform_size, resources);
+    }
+
+    [[nodiscard]] WGPUBindGroup bind_single_texture(
+        WGPUTextureView source,
+        const void* uniform_data,
+        std::size_t uniform_size,
+        FrameResources& resources) {
         WGPUBuffer buffer = uniform_buffer(uniform_data, uniform_size, resources);
         WGPUBindGroupEntry sampler = WGPU_BIND_GROUP_ENTRY_INIT;
         sampler.binding = 1;
@@ -877,7 +882,7 @@ struct RenderExecutor::Impl {
             {
                 buffer_entry(0, buffer, uniform_size),
                 sampler,
-                texture_entry_binding(2, input_view(graph, node, 0, node_views)),
+                texture_entry_binding(2, source),
             },
             resources);
     }
@@ -1069,8 +1074,8 @@ struct RenderExecutor::Impl {
         const std::vector<WGPUTextureView>& node_views,
         FrameResources& resources) {
         FusedUniforms uniforms;
-        uniforms.width = static_cast<float>(width_);
-        uniforms.height = static_cast<float>(height_);
+        uniforms.width = static_cast<float>(composition_width_);
+        uniforms.height = static_cast<float>(composition_height_);
         for (std::uint32_t table = 0; table < 8U; ++table) {
             for (std::uint32_t sample = 0; sample < CurveLUT::kSampleCount; ++sample) {
                 const float value =
@@ -1111,11 +1116,11 @@ struct RenderExecutor::Impl {
 
         if (has_transform) {
             glm::dmat4 scale(1.0);
-            scale[0][0] = 1.0 / static_cast<double>(width_);
-            scale[1][1] = 1.0 / static_cast<double>(height_);
+            scale[0][0] = 1.0 / static_cast<double>(composition_width_);
+            scale[1][1] = 1.0 / static_cast<double>(composition_height_);
             glm::dmat4 inverse_scale(1.0);
-            inverse_scale[0][0] = static_cast<double>(width_);
-            inverse_scale[1][1] = static_cast<double>(height_);
+            inverse_scale[0][0] = static_cast<double>(composition_width_);
+            inverse_scale[1][1] = static_cast<double>(composition_height_);
             const glm::dmat4 normalized = scale * world * inverse_scale;
             const glm::dmat4 inverse = glm::inverse(normalized);
             for (glm::length_t column = 0; column < 4; ++column) {
@@ -1438,8 +1443,8 @@ struct RenderExecutor::Impl {
         const RenderNode& node,
         const std::vector<WGPUTextureView>& node_views,
         FrameResources& resources) {
-        const float width = static_cast<float>(width_);
-        const float height = static_cast<float>(height_);
+        const float width = static_cast<float>(composition_width_);
+        const float height = static_cast<float>(composition_height_);
         std::vector<GpuMask> masks;
         std::vector<GpuSegment> segments;
         masks.reserve(node.masks.size());
@@ -1581,11 +1586,11 @@ struct RenderExecutor::Impl {
         }
 
         glm::dmat4 scale(1.0);
-        scale[0][0] = 1.0 / static_cast<double>(width_);
-        scale[1][1] = 1.0 / static_cast<double>(height_);
+        scale[0][0] = 1.0 / static_cast<double>(composition_width_);
+        scale[1][1] = 1.0 / static_cast<double>(composition_height_);
         glm::dmat4 inverse_scale(1.0);
-        inverse_scale[0][0] = static_cast<double>(width_);
-        inverse_scale[1][1] = static_cast<double>(height_);
+        inverse_scale[0][0] = static_cast<double>(composition_width_);
+        inverse_scale[1][1] = static_cast<double>(composition_height_);
 
         const glm::dmat4 normalized = scale * world * inverse_scale;
         const glm::dmat4 inverse = glm::inverse(normalized);
@@ -1624,7 +1629,78 @@ struct RenderExecutor::Impl {
             resources);
     }
 
-    [[nodiscard]] RenderReadback execute(const RenderGraph& graph) {
+    [[nodiscard]] WGPUBuffer encode_readback(
+        WGPUCommandEncoder encoder, WGPUTexture texture, std::uint32_t bytes_per_row,
+        std::uint64_t readback_size, FrameResources& resources) {
+        WGPUBufferDescriptor buffer_descriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
+        buffer_descriptor.label = sv("lunar-readback");
+        buffer_descriptor.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+        buffer_descriptor.size = readback_size;
+        const auto readback = wgpuDeviceCreateBuffer(device->device(), &buffer_descriptor);
+        if (readback == nullptr) {
+            throw std::runtime_error("failed to create a readback buffer");
+        }
+        resources.buffers.push_back(readback);
+
+        WGPUTexelCopyTextureInfo source = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+        source.texture = texture;
+        if (source.texture == nullptr) {
+            throw std::runtime_error("render graph root has no texture");
+        }
+        source.mipLevel = 0;
+        source.origin = WGPU_ORIGIN_3D_INIT;
+        source.aspect = WGPUTextureAspect_All;
+
+        WGPUTexelCopyBufferInfo destination = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+        destination.buffer = readback;
+        destination.layout.offset = 0;
+        destination.layout.bytesPerRow = bytes_per_row;
+        destination.layout.rowsPerImage = height_;
+
+        WGPUExtent3D extent = WGPU_EXTENT_3D_INIT;
+        extent.width = width_;
+        extent.height = height_;
+        extent.depthOrArrayLayers = 1;
+        wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &extent);
+
+        return readback;
+    }
+
+    void encode_presentation(WGPUCommandEncoder encoder, WGPUTextureView root,
+                             const PresentationTarget& output, FrameResources& resources) {
+        if (!presentation_shader) {
+            presentation_shader = ShaderModule::create(
+                device->instance(), device->device(), shader_directory / "viewport.wgsl");
+        }
+        if (presentation_pipeline == nullptr || presentation_format != output.format) {
+            auto pipeline = create_fullscreen_pipeline(
+                presentation_shader->get(), pipeline_layouts[static_cast<std::size_t>(LayoutId::SingleTexture)],
+                output.format);
+            if (presentation_pipeline != nullptr) {
+                wgpuRenderPipelineRelease(presentation_pipeline);
+            }
+            presentation_pipeline = pipeline;
+            presentation_format = output.format;
+        }
+        const double scale = output.view.device_pixel_ratio;
+        const double zoom = viewport_zoom(output.surface, output.composition, output.view);
+        const double width = output.composition.width * zoom * scale;
+        const double height = output.composition.height * zoom * scale;
+        const PresentationUniforms uniforms{
+            static_cast<float>((output.surface.width - width) / 2.0 + output.view.pan_x * scale),
+            static_cast<float>((output.surface.height - height) / 2.0 + output.view.pan_y * scale),
+            static_cast<float>(width),
+            static_cast<float>(height),
+            static_cast<float>(12.0 * scale),
+            output.view.channels,
+            output.view.checkerboard ? 1U : 0U,
+        };
+        const auto group = bind_single_texture(root, &uniforms, sizeof(uniforms), resources);
+        encode_pass(encoder, output.texture, presentation_pipeline, group);
+    }
+
+    [[nodiscard]] RenderReadback execute(
+        const RenderGraph& graph, const PresentationTarget* presentation = nullptr) {
         if (graph.root >= graph.nodes.size()) {
             throw std::runtime_error("render graph has no valid root");
         }
@@ -1634,6 +1710,8 @@ struct RenderExecutor::Impl {
 
         width_ = graph.config.width;
         height_ = graph.config.height;
+        composition_width_ = graph.composition_width == 0 ? width_ : graph.composition_width;
+        composition_height_ = graph.composition_height == 0 ? height_ : graph.composition_height;
         const Precision precision = graph.config.precision;
         const WGPUTextureFormat format = texture_format(precision);
 
@@ -1737,9 +1815,9 @@ struct RenderExecutor::Impl {
         }
 
         WGPUBuffer readback = nullptr;
-        std::uint32_t pixel_bytes = bytes_per_pixel(precision);
-        std::uint32_t bytes_per_row = 0;
-        std::uint64_t readback_size = 0;
+        const std::uint32_t pixel_bytes = bytes_per_pixel(precision);
+        const std::uint32_t bytes_per_row = ((width_ * pixel_bytes + 255U) / 256U) * 256U;
+        const std::uint64_t readback_size = static_cast<std::uint64_t>(bytes_per_row) * height_;
 
         try {
             for (NodeIndex index = 0; index < graph.nodes.size(); ++index) {
@@ -1814,40 +1892,12 @@ struct RenderExecutor::Impl {
                 throw std::runtime_error("render graph root has no target");
             }
 
-            const std::uint32_t row_bytes = width_ * pixel_bytes;
-            bytes_per_row = ((row_bytes + 255U) / 256U) * 256U;
-            readback_size = static_cast<std::uint64_t>(bytes_per_row) * height_;
-
-            WGPUBufferDescriptor buffer_descriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
-            buffer_descriptor.label = sv("lunar-readback");
-            buffer_descriptor.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
-            buffer_descriptor.size = readback_size;
-            readback = wgpuDeviceCreateBuffer(device->device(), &buffer_descriptor);
-            if (readback == nullptr) {
-                throw std::runtime_error("failed to create a readback buffer");
+            if (presentation != nullptr) {
+                encode_presentation(encoder, root_view, *presentation, resources);
+            } else {
+                readback = encode_readback(encoder, node_textures[graph.root], bytes_per_row,
+                                           readback_size, resources);
             }
-            resources.buffers.push_back(readback);
-
-            WGPUTexelCopyTextureInfo source = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-            source.texture = node_textures[graph.root];
-            if (source.texture == nullptr) {
-                throw std::runtime_error("render graph root has no texture");
-            }
-            source.mipLevel = 0;
-            source.origin = WGPU_ORIGIN_3D_INIT;
-            source.aspect = WGPUTextureAspect_All;
-
-            WGPUTexelCopyBufferInfo destination = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
-            destination.buffer = readback;
-            destination.layout.offset = 0;
-            destination.layout.bytesPerRow = bytes_per_row;
-            destination.layout.rowsPerImage = height_;
-
-            WGPUExtent3D extent = WGPU_EXTENT_3D_INIT;
-            extent.width = width_;
-            extent.height = height_;
-            extent.depthOrArrayLayers = 1;
-            wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &extent);
 
             WGPUCommandBuffer command_buffer = wgpuCommandEncoderFinish(encoder, nullptr);
             if (command_buffer == nullptr) {
@@ -1860,6 +1910,19 @@ struct RenderExecutor::Impl {
             throw;
         }
         wgpuCommandEncoderRelease(encoder);
+
+        const auto retain = [&] {
+            for (NodeIndex index = 0; index < graph.nodes.size(); ++index) {
+                if (targets[index]) {
+                    cache_node(graph.nodes[index].cache_key, std::move(targets[index]));
+                }
+            }
+            last_stats = stats;
+        };
+        if (presentation != nullptr) {
+            retain();
+            return {};
+        }
 
         MapState map_state;
         WGPUBufferMapCallbackInfo callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
@@ -1915,18 +1978,15 @@ struct RenderExecutor::Impl {
         }
 
         wgpuBufferUnmap(readback);
-        for (NodeIndex index = 0; index < graph.nodes.size(); ++index) {
-            if (targets[index]) {
-                cache_node(graph.nodes[index].cache_key, std::move(targets[index]));
-            }
-        }
-        last_stats = stats;
+        retain();
         return result;
     }
 
     WGPUSampler sampler_{nullptr};
     std::uint32_t width_{0};
     std::uint32_t height_{0};
+    std::uint32_t composition_width_{0};
+    std::uint32_t composition_height_{0};
 };
 
 std::unique_ptr<RenderExecutor> RenderExecutor::create(
@@ -2002,6 +2062,20 @@ RenderReadback RenderExecutor::render(const RenderGraph& graph) {
     return impl_->execute(graph);
 }
 
+void RenderExecutor::render_to_view(
+    const RenderGraph& graph, WGPUTextureView target, WGPUTextureFormat format,
+    ViewportExtent surface, ViewportExtent composition, const ViewportView& view) {
+    if (graph.root >= graph.nodes.size() || graph.nodes[graph.root].kind != RenderNodeKind::OCIODisplay
+        || target == nullptr || surface.width == 0 || surface.height == 0
+        || composition.width == 0 || composition.height == 0
+        || !(view.device_pixel_ratio > 0.0) || !std::isfinite(view.device_pixel_ratio)
+        || !std::isfinite(view.pan_x) || !std::isfinite(view.pan_y)) {
+        throw std::invalid_argument("viewport requires a display graph and a valid native target");
+    }
+    const PresentationTarget output{target, format, surface, composition, view};
+    (void)impl_->execute(graph, &output);
+}
+
 RenderExecutionStats RenderExecutor::last_execution_stats() const noexcept {
     return impl_->last_stats;
 }
@@ -2010,6 +2084,9 @@ bool RenderExecutor::reload_shaders() {
     bool changed = false;
     for (auto& shader : impl_->shaders) {
         changed = shader->reload_if_changed() || changed;
+    }
+    if (impl_->presentation_shader) {
+        changed = impl_->presentation_shader->reload_if_changed() || changed;
     }
     if (!changed) {
         return false;

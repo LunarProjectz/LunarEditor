@@ -64,7 +64,7 @@ Every node key is a streaming xxHash64 of:
 
 1. `"lunar.render_graph"` and the graph schema version.
 2. Node kind and status.
-3. Effective width/height, precision, and color pipeline key.
+3. Render extent, composition coordinate extent, precision, and color pipeline key.
 4. Input cache keys in slot order (`kInvalidNode` contributes zero).
 5. Kind-specific payload:
    - solid color, opacity/blend/matte, effect parameters, mask geometry,
@@ -117,3 +117,18 @@ chain. At most eight stages are fused per node; longer chains split and update
   auto-orient/collapse-transformations are recorded as deferrals or warnings.
 - No GPU readback or golden-frame comparison happens here; M3.4 owns the PSNR
   harness.
+
+## Native viewport presentation
+
+Studio supplies a native view and immutable scene inputs. macOS attaches a
+`CAMetalLayer` on the UI thread. Its logical size and device pixel ratio produce
+the physical Dawn surface extent, and Dawn owns the layer's drawable size.
+The Windows adapter supplies an `HWND` to Dawn's D3D12 surface backend.
+
+The render thread acquires a BGRA8 or RGBA8 drawable and encodes the same
+linear-float graph used by the CLI. The final display transform runs once.
+The viewport shader samples that display texture directly into the drawable
+and applies pan, zoom, channel visibility, and the checkerboard on the GPU.
+This path does not allocate a readback buffer or map GPU memory. Resize and
+transient surface loss are handled before acquiring the next frame. Reduced
+preview resolutions retain the authored mask and transform coordinate space.

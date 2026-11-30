@@ -157,6 +157,10 @@ struct RenderGraph {
     RenderConfig config{};
     CompileStats stats{};
     std::vector<CompileIssue> issues;
+    /// Coordinate space of authored transforms and masks. Zero means the
+    /// output extent for graphs constructed directly by callers.
+    std::uint32_t composition_width{0};
+    std::uint32_t composition_height{0};
 };
 
 /// Compiles the visible 2D layer stack into a typed logical DAG. No GPU

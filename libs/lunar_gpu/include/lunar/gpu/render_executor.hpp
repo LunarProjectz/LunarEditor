@@ -6,8 +6,10 @@
 #include <vector>
 
 #include <glm/vec4.hpp>
+#include <webgpu/webgpu.h>
 
 #include "lunar/gpu/render_graph.hpp"
+#include "lunar/gpu/viewport.hpp"
 
 namespace lunar::gpu {
 
@@ -37,9 +39,8 @@ struct RenderReadback {
 /// thread-safe. Deferred nodes are rejected; no pixels are fabricated for
 /// unsupported content.
 ///
-/// This class performs a synchronous CPU readback and is intended only for
-/// exports and Golden Frame tests. Interactive playback must use a future
-/// render path that never calls mapAsync/GetMappedRange.
+/// render() reads pixels back for exports and Golden Frame tests.
+/// render_to_view() submits the graph and presentation pass entirely on GPU.
 class RenderExecutor {
 public:
     [[nodiscard]] static std::unique_ptr<RenderExecutor> create(
@@ -54,6 +55,8 @@ public:
     RenderExecutor& operator=(const RenderExecutor&) = delete;
 
     [[nodiscard]] RenderReadback render(const RenderGraph& graph);
+    void render_to_view(const RenderGraph& graph, WGPUTextureView target, WGPUTextureFormat format,
+                        ViewportExtent surface, ViewportExtent composition, const ViewportView& view);
     [[nodiscard]] RenderExecutionStats last_execution_stats() const noexcept;
 
     /// Polls every shader source and rebuilds pipelines if any file changed.

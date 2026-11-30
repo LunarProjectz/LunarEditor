@@ -19,7 +19,7 @@ namespace {
 
 constexpr std::uint32_t kMaxFusedPixelOps = 8;
 constexpr int kMaxParentDepth = 64;
-constexpr std::uint32_t kRenderGraphSchema = 1;
+constexpr std::uint32_t kRenderGraphSchema = 2;
 constexpr double kOpacityEpsilon = 1.0e-6;
 
 [[nodiscard]] const Asset* find_asset(const ProjectState* project, EntityId id) {
@@ -196,6 +196,8 @@ public:
         : comp_(comp), time_(time), config_(config), context_(context) {
         const auto width = comp_.width > 0 ? static_cast<std::uint32_t>(comp_.width) : 1U;
         const auto height = comp_.height > 0 ? static_cast<std::uint32_t>(comp_.height) : 1U;
+        graph_.composition_width = width;
+        graph_.composition_height = height;
         width_ = config_.width == 0 ? width : config_.width;
         height_ = config_.height == 0 ? height : config_.height;
         width_ = std::max(1U, width_);
@@ -481,6 +483,8 @@ private:
         builder.add_u8(static_cast<std::uint8_t>(node.status));
         builder.add_u32(width_);
         builder.add_u32(height_);
+        builder.add_u32(graph_.composition_width);
+        builder.add_u32(graph_.composition_height);
         builder.add_u8(static_cast<std::uint8_t>(config_.precision));
         builder.add_u64(config_.color_pipeline_key);
         builder.add_u32(static_cast<std::uint32_t>(node.inputs.size()));
@@ -1122,8 +1126,7 @@ private:
         if (asset->color.a < 1.0 - kOpacityEpsilon) {
             return false;
         }
-        if (asset->width != static_cast<std::int32_t>(width_)
-            || asset->height != static_cast<std::int32_t>(height_)) {
+        if (asset->width != comp_.width || asset->height != comp_.height) {
             return false;
         }
         return is_identity(world_matrix(index, 0));

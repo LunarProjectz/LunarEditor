@@ -1,12 +1,12 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "gpu_shader_temp.hpp"
 #include "lunar/gpu/device.hpp"
 #include "lunar/gpu/render_executor.hpp"
 #include "lunar/gpu/shader_module.hpp"
 #include "lunar/gpu/texture_pool.hpp"
 
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -15,35 +15,7 @@
 
 namespace {
 
-class TempWgsl {
-public:
-    explicit TempWgsl(std::string_view source) {
-        static int counter = 0;
-        path_ = std::filesystem::temp_directory_path()
-            / ("lunar_shader_module_" + std::to_string(++counter) + ".wgsl");
-        write(source);
-    }
-
-    ~TempWgsl() {
-        std::error_code error;
-        std::filesystem::remove(path_, error);
-    }
-
-    TempWgsl(const TempWgsl&) = delete;
-    TempWgsl& operator=(const TempWgsl&) = delete;
-
-    void write(std::string_view source) const {
-        std::ofstream output(path_, std::ios::binary | std::ios::trunc);
-        output.write(source.data(), static_cast<std::streamsize>(source.size()));
-    }
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept {
-        return path_;
-    }
-
-private:
-    std::filesystem::path path_;
-};
+using lunar::test::TemporaryShaderFile;
 
 constexpr std::string_view kShaderV1 = "@compute @workgroup_size(1) fn main() {}\n";
 constexpr std::string_view kShaderV2 = "@compute @workgroup_size(4) fn main() {}\n";
@@ -53,7 +25,7 @@ constexpr std::string_view kInvalidShader = "@compute @workgroup_size(1 fn main(
 
 TEST_CASE("Shader module compiles and hot-reloads WGSL", "[gpu][shader]") {
     const auto device = lunar::gpu::GpuDevice::create_headless();
-    TempWgsl file(kShaderV1);
+    TemporaryShaderFile file(kShaderV1);
 
     const auto module = lunar::gpu::ShaderModule::create(
         device->instance(),
@@ -70,7 +42,7 @@ TEST_CASE("Shader module compiles and hot-reloads WGSL", "[gpu][shader]") {
 
 TEST_CASE("Invalid WGSL is rejected at creation", "[gpu][shader]") {
     const auto device = lunar::gpu::GpuDevice::create_headless();
-    const TempWgsl file(kInvalidShader);
+    const TemporaryShaderFile file(kInvalidShader);
 
     REQUIRE_THROWS_AS(
         lunar::gpu::ShaderModule::create(
@@ -82,7 +54,7 @@ TEST_CASE("Invalid WGSL is rejected at creation", "[gpu][shader]") {
 
 TEST_CASE("Invalid hot reload keeps the last good module", "[gpu][shader]") {
     const auto device = lunar::gpu::GpuDevice::create_headless();
-    TempWgsl file(kShaderV1);
+    TemporaryShaderFile file(kShaderV1);
 
     const auto module = lunar::gpu::ShaderModule::create(
         device->instance(),
@@ -105,18 +77,11 @@ TEST_CASE("Shader reload invalidates cached graph pixels and FX pipelines", "[gp
     namespace fs = std::filesystem;
     using namespace lunar;
     using namespace lunar::gpu;
-    struct TemporaryShaders {
-        fs::path path = fs::temp_directory_path() / ("lunar-reload-" + std::to_string(
-            std::chrono::steady_clock::now().time_since_epoch().count()));
-        ~TemporaryShaders() {
-            std::error_code error;
-            fs::remove_all(path, error);
-        }
-    } shaders;
-    fs::copy(LUNAR_SHADER_DIR, shaders.path, fs::copy_options::recursive);
+    const test::TemporaryShaderDirectory shaders;
+    fs::copy(LUNAR_SHADER_DIR, shaders.path(), fs::copy_options::recursive);
     const auto device = GpuDevice::create_headless();
     TexturePool pool(device->device());
-    const auto executor = RenderExecutor::create(*device, pool, shaders.path);
+    const auto executor = RenderExecutor::create(*device, pool, shaders.path());
 
     RenderGraph graph;
     graph.config.width = 4;
@@ -149,7 +114,7 @@ TEST_CASE("Shader reload invalidates cached graph pixels and FX pipelines", "[gp
 
     const auto replace_wgsl = [&](const char* relative_path, std::string_view original,
                                   std::string_view replacement) {
-        const auto path = shaders.path / relative_path;
+        const auto path = shaders.path() / relative_path;
         std::ifstream input(path);
         std::string wgsl{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
         input.close();
@@ -206,4 +171,10 @@ TEST_CASE("Masked adjustment keeps the backdrop outside a choked mask", "[gpu][a
     REQUIRE(around_choke.a == Catch::Approx(1.0));
     REQUIRE(center.r == Catch::Approx(0.75));
     REQUIRE(center.a == Catch::Approx(1.0));
+
+    config.width = 8;
+    config.height = 8;
+    const auto half = executor->render(compile_render_graph(comp, 0, config));
+    REQUIRE(half.pixels.at(4 * 8 + 1).r == Catch::Approx(0.25));
+    REQUIRE(half.pixels.at(4 * 8 + 4).r == Catch::Approx(0.75));
 }
