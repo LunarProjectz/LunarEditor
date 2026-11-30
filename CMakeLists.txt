@@ -28,4 +28,5 @@ add_subdirectory(apps/lunar_cli)
 
 if(BUILD_TESTING)
     add_subdirectory(tests/unit)
+    add_subdirectory(tests/golden)
 endif()

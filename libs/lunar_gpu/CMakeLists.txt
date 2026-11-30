@@ -3,6 +3,7 @@ find_package(Dawn CONFIG REQUIRED)
 add_library(lunar_gpu STATIC
     src/cache_key.cpp
     src/device.cpp
+    src/render_executor.cpp
     src/render_graph_compiler.cpp
     src/shader_loader.cpp
     src/shader_module.cpp

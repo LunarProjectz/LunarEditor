@@ -84,6 +84,15 @@ void on_uncaptured_error(
         text.c_str());
 }
 
+void on_dawn_log(
+    WGPULoggingType /*type*/,
+    WGPUStringView /*message*/,
+    void* /*userdata1*/,
+    void* /*userdata2*/) {
+    // Validation errors are surfaced by on_uncaptured_error. Installing a
+    // logging callback suppresses Dawn's "no callback set" warning.
+}
+
 [[nodiscard]] WGPUAdapter request_adapter(WGPUInstance instance, WGPUBackendType backend) {
     WGPURequestAdapterOptions options = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
     options.backendType = backend;
@@ -208,6 +217,10 @@ std::unique_ptr<GpuDevice> GpuDevice::create_headless(WGPUBackendType backend) {
         wgpuInstanceRelease(instance);
         throw std::runtime_error("Dawn device did not provide a default queue");
     }
+
+    WGPULoggingCallbackInfo logging = WGPU_LOGGING_CALLBACK_INFO_INIT;
+    logging.callback = on_dawn_log;
+    wgpuDeviceSetLoggingCallback(device, logging);
 
     return std::unique_ptr<GpuDevice>(
         new GpuDevice(instance, adapter, device, queue, std::move(info)));

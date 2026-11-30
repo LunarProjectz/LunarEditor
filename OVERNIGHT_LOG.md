@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2.
-- Current task: M3.3 core WGSL shaders.
-- Build / CTest: M3.2 checkpoint `541ec9f`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 270/270 CTest entries.
-- Golden Frame PSNR: not applicable yet; M3.4 owns the PSNR harness. M3.2 added no shaders or GPU readbacks.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3.
+- Current task: M3.4 headless Golden Frame runner and PSNR gate.
+- Build / CTest: M3.3 checkpoint `7c0e809`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 282/282 CTest entries, including 2 golden PSNR tests.
+- Golden Frame PSNR: seed harness in `tests/golden` passes against analytic ACEScg-display and linear-solid fixtures. M3.4 still owns `lunar_cli --run-golden-tests` and PNG/EXR output.
 - REA findings: no AE rule recovered; M2 import fidelity remains bounded as documented in `docs/RESEARCH_NOTES.md`.
-- Next step: implement the M3.3 WGSL shaders for 2D affine/3D perspective transform, bezier masks, 15 blend modes, track mattes, and the ACEScg-to-sRGB display transform.
+- Next step: build the M3.4 headless `--render-frame`/`--run-golden-tests` CLI, PNG/EXR encode, and the full golden scene set.
 
 ## Session entries
 
@@ -202,3 +202,17 @@ Session in progress on branch `overnight/lunar-build`.
 - Documented the implementation contract in `docs/RENDER_GRAPH_IMPLEMENTATION.md`.
 - macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 270/270.
 - Known boundary: no WGSL execution/readback yet (M3.3/M3.4), 3D and precomp nodes are deferred, and the compiler does not yet consume real AE benchmark fixtures for render-graph validation.
+
+### 2026-11-30 13:05 CST — M3.3 complete
+
+- Added `shaders/solid_color.wgsl`, `transform.wgsl`, `mask_raster.wgsl`, `blend.wgsl`, and `ocio_display.wgsl`. Every pass is a fullscreen triangle and uses premultiplied linear RGBA in `RGBA16Float`/`RGBA32Float` targets.
+- Added `RenderExecutor` with headless Dawn passes, texture views, samplers, bind groups, per-pass uniforms/storage buffers, command submission, 256-byte-aligned texture readback, RGBA16F half decoding, and RGBA32F readback. Deferred/ML/3D/precomp/plugin nodes and M4.1 color stages are rejected rather than rendered incorrectly.
+- Implemented affine and projective transforms by normalizing the DAG pixel-space matrix and uploading its inverse; `w` division supports 3D perspective.
+- Implemented a GPU cubic Bezier mask rasterizer: 16-step cubic evaluation per segment, nonzero winding, minimum-edge distance, feather, expansion, inversion, bounding-box early-out, and documented Add/Subtract mask folding.
+- Implemented all 15 blend modes with the W3C source-over blend equation. Add is plus-lighter; SilhouetteAlpha and StencilAlpha use documented LunarEditor semantics rather than unverified AE behavior.
+- Implemented alpha, inverted-alpha, Rec.709 luma, and inverted-luma track mattes with matte opacity and premultiplied-color luma.
+- Implemented a fixed ACEScg→XYZ→Bradford CAT→Rec.709→sRGB display transform. It is intentionally scoped as a fixed colorimetric transform, not a full OCIO ACES ODT; `OCIODisplay` retains its `color_pipeline_key` for a future OCIO backend.
+- Added 10 render-executor tests covering solids, affine and projective transforms, line/cubic masks, feather/expansion/inversion, full-precision targets, all 15 blend modes, alpha mattes, and the display transform.
+- Added `tests/golden` with a `LUNARGF1` RGBA8 comparator, PSNR ≥ 45 dB assertions, analytic fixtures for the ACEScg display and a linear solid, and a reproducible fixture generator.
+- macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 282/282, including the golden tests.
+- Known boundary: nearest-neighbour sampling only (no `Float32Filterable` request), no color-effect PixelOps until M4.1, no ComputeFX/ML/3D/plugin execution, no PNG/EXR writer or `lunar_cli --run-golden-tests` yet (M3.4), and the fixed display transform hard-clips SDR values instead of applying an OCIO ACES ODT. Full OCIO config/ODT integration remains future work.
