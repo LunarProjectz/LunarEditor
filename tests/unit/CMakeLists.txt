@@ -117,3 +117,21 @@ add_test(NAME lunar_cli.inspect
         "-DLUNAR_CLI_OUTPUT=${CMAKE_CURRENT_BINARY_DIR}/inspect/synthetic.lunarproj"
         -P "${CMAKE_CURRENT_LIST_DIR}/cli_inspect_check.cmake")
 set_tests_properties(lunar_cli.inspect PROPERTIES LABELS "cli")
+
+add_test(NAME lunar_cli.render_frame
+    COMMAND ${CMAKE_COMMAND}
+        "-DLUNAR_CLI_EXECUTABLE=$<TARGET_FILE:lunar_cli>"
+        "-DLUNAR_CLI_INPUT=${PROJECT_SOURCE_DIR}/tests/golden/fixtures/solid_project.lunarproj"
+        "-DLUNAR_CLI_OUTPUT=${CMAKE_CURRENT_BINARY_DIR}/render/solid_frame.png"
+        -P "${CMAKE_CURRENT_LIST_DIR}/cli_render_check.cmake")
+set_tests_properties(lunar_cli.render_frame PROPERTIES LABELS "cli;gpu")
+
+add_test(NAME lunar_cli.run_golden_tests
+    COMMAND ${CMAKE_COMMAND}
+        "-DLUNAR_CLI_EXECUTABLE=$<TARGET_FILE:lunar_cli>"
+        "-DLUNAR_CLI_ARGUMENTS=--run-golden-tests"
+        -DLUNAR_CLI_EXPECTED_EXIT=0
+        "-DLUNAR_CLI_EXPECTED_STDOUT=golden tests passed: 4 scenes"
+        -DLUNAR_CLI_EXPECTED_STDERR_EMPTY=TRUE
+        -P "${CMAKE_CURRENT_LIST_DIR}/cli_process_check.cmake")
+set_tests_properties(lunar_cli.run_golden_tests PROPERTIES LABELS "cli;gpu;golden")

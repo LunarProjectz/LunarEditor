@@ -1,0 +1,183 @@
+{
+  "schema_version": 1,
+  "id": 1,
+  "name": "golden",
+  "assets": [
+    {
+      "id": 3,
+      "name": "Solid Color",
+      "kind": "solid",
+      "source_path": "",
+      "width": 8,
+      "height": 8,
+      "frame_rate": {
+        "numerator": 24,
+        "denominator": 1
+      },
+      "duration": 0,
+      "color": [
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ]
+    }
+  ],
+  "comps": [
+    {
+      "id": 2,
+      "name": "Solid",
+      "width": 8,
+      "height": 8,
+      "pixel_aspect_ratio": 1.0,
+      "frame_rate": {
+        "numerator": 24,
+        "denominator": 1
+      },
+      "duration": 1000,
+      "background_color": [
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ],
+      "work_area_start": 0,
+      "work_area_end": 0,
+      "layers": [
+        {
+          "id": 4,
+          "name": "Solid",
+          "kind": "solid",
+          "source_id": 3,
+          "parent_id": 0,
+          "track_matte_layer_id": 0,
+          "mode": "none",
+          "blend": "normal",
+          "enabled": true,
+          "effects_enabled": true,
+          "motion_blur": false,
+          "frame_blend": false,
+          "collapse_transformations": false,
+          "three_d": false,
+          "solo": false,
+          "locked": false,
+          "shy": false,
+          "time_stretch": 1.0,
+          "in_point": 0,
+          "out_point": 1000,
+          "start_time": 0,
+          "transform": {
+            "anchor_point": {
+              "id": 5,
+              "match_name": "lunar.transform.anchor_point",
+              "base_value": {
+                "type": "vec3",
+                "value": [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              "keyframes": [],
+              "expression_js": "",
+              "expression_enabled": false
+            },
+            "position": {
+              "id": 6,
+              "match_name": "lunar.transform.position",
+              "base_value": {
+                "type": "vec3",
+                "value": [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              "keyframes": [],
+              "expression_js": "",
+              "expression_enabled": false
+            },
+            "scale": {
+              "id": 7,
+              "match_name": "lunar.transform.scale",
+              "base_value": {
+                "type": "vec3",
+                "value": [
+                  100.0,
+                  100.0,
+                  100.0
+                ]
+              },
+              "keyframes": [],
+              "expression_js": "",
+              "expression_enabled": false
+            },
+            "orientation": {
+              "id": 8,
+              "match_name": "lunar.transform.orientation",
+              "base_value": {
+                "type": "vec3",
+                "value": [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              "keyframes": [],
+              "expression_js": "",
+              "expression_enabled": false
+            },
+            "rotation_x": {
+              "id": 9,
+              "match_name": "lunar.transform.rotation_x",
+              "base_value": {
+                "type": "number",
+                "value": 0.0
+              },
+              "keyframes": [],
+              "expression_js": "",
+              "expression_enabled": false
+            },
+            "rotation_y": {
+              "id": 10,
+              "match_name": "lunar.transform.rotation_y",
+              "base_value": {
+                "type": "number",
+                "value": 0.0
+              },
+              "keyframes": [],
+              "expression_js": "",
+              "expression_enabled": false
+            },
+            "rotation_z": {
+              "id": 11,
+              "match_name": "lunar.transform.rotation_z",
+              "base_value": {
+                "type": "number",
+                "value": 0.0
+              },
+              "keyframes": [],
+              "expression_js": "",
+              "expression_enabled": false
+            },
+            "auto_orient": false
+          },
+          "opacity": {
+            "id": 12,
+            "match_name": "lunar.layer.opacity",
+            "base_value": {
+              "type": "number",
+              "value": 100.0
+            },
+            "keyframes": [],
+            "expression_js": "",
+            "expression_enabled": false
+          },
+          "masks": [],
+          "effects": [],
+          "modifiers": []
+        }
+      ]
+    }
+  ]
+}

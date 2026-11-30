@@ -24,6 +24,10 @@
     {
       "name": "dawn",
       "version>=": "20261111.144539"
+    },
+    {
+      "name": "libpng",
+      "version>=": "1.6.59"
     }
   ]
 }

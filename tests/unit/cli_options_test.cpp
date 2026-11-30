@@ -87,6 +87,39 @@ TEST_CASE("Inspect rejects missing duplicate and unknown arguments", "[cli]") {
             == "unexpected argument 'extra'");
 }
 
+TEST_CASE("Render-frame accepts input, frame, and output in any order", "[cli]") {
+    const auto options = parse({
+        "--render-frame", "scene.lunarproj",
+        "--frame", "12",
+        "--out", "frame.png",
+    });
+
+    REQUIRE(options.error.empty());
+    REQUIRE(options.action == lunar::cli::Action::RenderFrame);
+    REQUIRE(options.input_path == "scene.lunarproj");
+    REQUIRE(options.output_path == "frame.png");
+    REQUIRE(options.frame == 12);
+}
+
+TEST_CASE("Render-frame rejects missing duplicate and invalid arguments", "[cli]") {
+    REQUIRE(parse({"--render-frame", "scene.lunarproj"}).error == "--frame is required");
+    REQUIRE(parse({"--frame", "0", "--out", "frame.png"}).error == "--render-frame is required");
+    REQUIRE(parse({"--render-frame", "a", "--frame", "0"}).error == "--out is required");
+    REQUIRE(parse({"--render-frame", "a", "--frame", "x", "--out", "b"}).error
+            == "--frame requires an integer");
+    REQUIRE(parse({"--render-frame", "a", "--render-frame", "b", "--frame", "0", "--out", "c"}).error
+            == "duplicate option '--render-frame'");
+    REQUIRE(parse({"--render-frame", "a", "--frame", "0", "--out", "b", "extra"}).error
+            == "unexpected argument 'extra'");
+}
+
+TEST_CASE("Golden-test action is recognized", "[cli]") {
+    const auto options = parse({"--run-golden-tests"});
+
+    REQUIRE(options.error.empty());
+    REQUIRE(options.action == lunar::cli::Action::RunGoldenTests);
+}
+
 TEST_CASE("An empty argument is rejected", "[cli]") {
     const auto options = parse({""});
 

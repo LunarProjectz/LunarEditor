@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <ostream>
 #include <span>
 #include <string>
@@ -11,6 +12,8 @@ enum class Action {
     Help,
     Version,
     Inspect,
+    RenderFrame,
+    RunGoldenTests,
 };
 
 struct Options {
@@ -18,6 +21,7 @@ struct Options {
     std::string error;
     std::string input_path;
     std::string output_path;
+    std::int64_t frame{0};
 };
 
 [[nodiscard]] Options parse(std::span<const std::string_view> arguments);
@@ -33,6 +37,8 @@ constexpr int kUsageError = 2;
            "  lunar_cli -h, --help\n"
            "  lunar_cli --version\n"
            "  lunar_cli --inspect <file.aep|file.aepx> --out <file.lunarproj>\n"
+           "  lunar_cli --render-frame <file.lunarproj> --frame <N> --out <file.png>\n"
+           "  lunar_cli --run-golden-tests\n"
            "Exit codes: 0 success, 1 runtime error, 2 usage error\n";
 }
 

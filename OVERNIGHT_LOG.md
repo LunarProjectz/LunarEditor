@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3.
-- Current task: M3.4 headless Golden Frame runner and PSNR gate.
-- Build / CTest: M3.3 checkpoint `7c0e809`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 282/282 CTest entries, including 2 golden PSNR tests.
-- Golden Frame PSNR: seed harness in `tests/golden` passes against analytic ACEScg-display and linear-solid fixtures. M3.4 still owns `lunar_cli --run-golden-tests` and PNG/EXR output.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2, M3.3, M3.4.
+- Current task: Milestone 3 complete; run the Milestone 3 self-audit, then start M4.1 fused pixel ops.
+- Build / CTest: M3.4 checkpoint `d3c5e29`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 287/287 CTest entries, including golden PSNR tests.
+- Golden Frame PSNR: `lunar_cli --run-golden-tests` passes four analytic scenes at ≥45 dB; `--render-frame` writes PNG; `tests/golden` participates in CTest.
 - REA findings: no AE rule recovered; M2 import fidelity remains bounded as documented in `docs/RESEARCH_NOTES.md`.
-- Next step: build the M3.4 headless `--render-frame`/`--run-golden-tests` CLI, PNG/EXR encode, and the full golden scene set.
+- Next step: audit Milestone 3 for architecture/precision/warning/scope issues, then implement M4.1 fused pixel ops and `.meta.json` descriptors.
 
 ## Session entries
 
@@ -216,3 +216,14 @@ Session in progress on branch `overnight/lunar-build`.
 - Added `tests/golden` with a `LUNARGF1` RGBA8 comparator, PSNR ≥ 45 dB assertions, analytic fixtures for the ACEScg display and a linear solid, and a reproducible fixture generator.
 - macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 282/282, including the golden tests.
 - Known boundary: nearest-neighbour sampling only (no `Float32Filterable` request), no color-effect PixelOps until M4.1, no ComputeFX/ML/3D/plugin execution, no PNG/EXR writer or `lunar_cli --run-golden-tests` yet (M3.4), and the fixed display transform hard-clips SDR values instead of applying an OCIO ACES ODT. Full OCIO config/ODT integration remains future work.
+
+### 2026-11-30 14:20 CST — M3.4 complete
+
+- Added `libpng` 1.6.59 to the vcpkg manifest and a small `png_io` writer for RGBA8 output.
+- Extended `lunar_cli` with `--render-frame <scene.lunarproj> --frame <N> --out <frame.png>` and `--run-golden-tests`. `--render-frame` loads the first comp, maps the frame with exact `TimeTicks`, compiles the M3.2 DAG, runs `RenderExecutor`, and writes PNG.
+- Added four built-in golden scenes: linear solid, ACEScg 0.18 through the fixed display transform, Multiply over a grey backdrop, and a 50% alpha track matte. Each compares against a `LUNARGF1` RGBA8 fixture and fails below 45.0 dB.
+- Added `tests/golden/fixtures/solid_project.lunarproj` for the CLI render integration test, plus `blend_multiply_4.rgba` and `matte_alpha_4.rgba` analytic fixtures.
+- Added CLI tests for render-frame PNG signature/output and all four golden scenes, plus parser coverage for the new options.
+- Documented the runner, fixture format, environment overrides, and boundaries in `docs/GOLDEN_FRAME_RUNNER.md`.
+- macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 287/287.
+- Known boundary: golden references use the raw `LUNARGF1` format rather than PNG/EXR references; EXR output, full OCIO config/ODT baking, and adapterless CI skipping remain future work.
