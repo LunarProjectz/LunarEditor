@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3.
-- Current task: Milestone 1 complete; M2.1 is next.
-- Build / CTest: macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 195/195 CTest entries.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1.
+- Current task: M2.2 effect match-name mapping and importer translation.
+- Build / CTest: M2.1 pending commit; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 211/211 CTest entries.
 - Golden Frame PSNR: not applicable; no GPU/shader changes.
-- REA findings: no AE rule recovered; Hopper launch was denied by macOS Apple Events authorization. Clean-room Speed Graph/spatial/roving policies are recorded in `docs/RESEARCH_NOTES.md`.
-- Next step: implement M2.1 big-endian RIFX (`Egg!`) chunk reader and `.aepx` XML parser, using targeted REA only for unresolved chunk layouts.
+- REA findings: no AE rule recovered; Hopper launch was denied by macOS Apple Events authorization. M2.1 container/semantic layouts are explicitly inferred in `docs/RESEARCH_NOTES.md`.
+- Next step: create the 28-entry AE match-name map and translate parsed effects into Lunar `ProjectState` plus an Import Report.
 
 ## Session entries
 
@@ -113,3 +113,18 @@ Session in progress on branch `overnight/lunar-build`.
 - Warnings/tests: Debug and Release compile policies are active; 195/195 tests pass in both.
 - Scope: no M2 importer, renderer, UI, expression runtime, or plugin host code leaked into M1.
 - Audit result: no CRITICAL or HIGH findings.
+
+### 2026-11-29 22:55 CST — M2.1 started
+
+- Checked `docs/RESEARCH_NOTES.md`; the Hopper authorization blocker is unchanged, so no duplicate REA attempt was made.
+- No `.aep`/`.aepx` fixtures exist in the repository. M2.1 will use original synthetic fixtures and preserve unknown binary payloads rather than inventing AE semantic layouts.
+- Added pugixml 1.16 to the pinned vcpkg manifest for the `.aepx` DOM parser.
+
+### 2026-11-29 22:58 CST — M2.1 complete
+
+- Added `lunar_io_aep` with a format-neutral AST, strict big-endian RIFX/`Egg!` framing, odd-size padding, bounded depth/node/input limits, raw payload preservation, and inferred nested container parsing.
+- Added pugixml-backed `.aepx` parsing with attributes/text, UTF-8 BOM/whitespace detection, DTD/entity rejection, malformed-input errors, and depth limits.
+- Added 16 Catch2 cases covering named/nested/unknown chunks, offsets, truncation, overflow, trailing bytes, file I/O, XML ASTs, BOMs, DTDs, UTF-16 rejection, and format detection.
+- RED/GREEN evidence: missing parser source failed configuration; fixture double-wrapping and aggregate syntax were corrected before the parser suite passed.
+- Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 211/211.
+- No real `.aep`/`.aepx` fixtures or REA-verified semantic layouts were available; this limitation is explicit in `docs/RESEARCH_NOTES.md`.

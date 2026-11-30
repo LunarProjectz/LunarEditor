@@ -22,6 +22,7 @@ else()
 endif()
 
 add_subdirectory(libs/lunar_core)
+add_subdirectory(libs/lunar_io_aep)
 add_subdirectory(apps/lunar_cli)
 
 if(BUILD_TESTING)

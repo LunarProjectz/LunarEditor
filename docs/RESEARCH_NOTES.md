@@ -22,6 +22,15 @@ No REA investigations have been verified. Check this file before any future REA 
 - Non-numeric properties step at the next keyframe; unsorted or duplicate-time keyframe input falls back to the base value.
 - These policies are original implementation choices, not recovered AE behavior. They must be revisited if REA authorization becomes available.
 
+## M2.1 — RIFX/AEPX parser boundary (inferred, not AE-verified)
+
+- **Date / task:** 2026-11-29 CST / M2.1
+- **Question:** Which binary chunks are containers, and what are the semantic layouts of `Layr`, `tdgp`, `tdmn`, `pard`, `ldat`, and `lhd3`?
+- **Target binary path:** None selected for M2.1. No `.aep`/`.aepx` fixtures exist in the repository.
+- **Symbol / offset:** Not applicable; no REA call was made because the prior Hopper Apple Events authorization failure is unchanged.
+- **Verified behavioral rule:** The spec establishes big-endian RIFX with `Egg!` form type and named chunks. No AE semantic chunk layout was verified.
+- **Limitations / inferred details:** M2.1 implements original generic chunk framing and a conservative container set (`Fold`, `Item`, `Comp`, `Layr`, `tdgp`, `eflp`). Unknown/raw payloads remain preserved. Semantic property/keyframe decoding is deferred to M2.2/M2.3 and must be validated against real fixtures or repaired REA access.
+
 ## Evidence format
 
 - **Date / task:**

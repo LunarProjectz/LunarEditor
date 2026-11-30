@@ -12,7 +12,7 @@
 - [x] **M1.3** Implement `CommandStack` (undo/redo + drag coalescing), lock-free `SceneSnapshot` publishing, and `.lunarproj` JSON roundtrip serialization + unit tests. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 195/195 tests (25 new command/snapshot/JSON cases + 170 prior); Milestone 1 self-audit finds no architecture, precision, or readback violations.
 
 ## Milestone 2: Binary `.aep` Importer (`libs/lunar_io_aep`)
-- [ ] **M2.1** Implement big-endian RIFX (`Egg!`) chunk reader (`head`, `eflp`, `Fold`, `Item`, `Comp`, `Layr`, `tdgp`/`tdmn`/`pard`/`ldat`) + `.aepx` XML parser.
+- [x] **M2.1** Implement big-endian RIFX (`Egg!`) chunk reader (`head`, `eflp`, `Fold`, `Item`, `Comp`, `Layr`, `tdgp`/`tdmn`/`pard`/`ldat`) + `.aepx` XML parser. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 211/211 tests (16 new parser cases + 195 prior); AE container/semantic layouts remain inferred and are documented in `docs/RESEARCH_NOTES.md`.
 - [ ] **M2.2** Create `docs/AE_MATCHNAME_MAP.json` covering all 28 V1 benchmark matchNames and implement translator into `lunar::ProjectState` + Import Report.
 - [ ] **M2.3** Wire `lunar_cli --inspect <file.aep> --out <file.lunarproj>` and verify against benchmark `.aep` test fixtures in Catch2.
 
