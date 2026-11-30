@@ -108,6 +108,54 @@ TEST_CASE("Texture pool trim and clear release cached textures", "[gpu][pool]") 
     REQUIRE(pool.stats().cached == 0);
 }
 
+TEST_CASE("Texture pool creates the requested texture properties", "[gpu][pool]") {
+    const auto device = lunar::gpu::GpuDevice::create_headless();
+    lunar::gpu::TexturePool pool(device->device(), 1024 * 1024);
+
+    lunar::gpu::TextureDesc desc;
+    desc.width = 48;
+    desc.height = 27;
+    desc.mip_level_count = 2;
+    desc.format = WGPUTextureFormat_RGBA32Float;
+    desc.label = "properties";
+
+    const auto lease = pool.acquire(desc);
+    REQUIRE(lease);
+    REQUIRE(wgpuTextureGetWidth(lease.get()) == 48);
+    REQUIRE(wgpuTextureGetHeight(lease.get()) == 27);
+    REQUIRE(wgpuTextureGetFormat(lease.get()) == WGPUTextureFormat_RGBA32Float);
+    REQUIRE(wgpuTextureGetMipLevelCount(lease.get()) == 2);
+    REQUIRE(wgpuTextureGetSampleCount(lease.get()) == 1);
+    REQUIRE(wgpuTextureGetDimension(lease.get()) == WGPUTextureDimension_2D);
+}
+
+TEST_CASE("Texture pool trim ignores live leases", "[gpu][pool]") {
+    const auto device = lunar::gpu::GpuDevice::create_headless();
+    lunar::gpu::TexturePool pool(device->device(), 1024 * 1024);
+
+    lunar::gpu::TextureDesc live_desc;
+    live_desc.width = 16;
+    live_desc.height = 16;
+    const auto live = pool.acquire(live_desc);
+    REQUIRE(live);
+
+    {
+        lunar::gpu::TextureDesc cached_desc;
+        cached_desc.width = 32;
+        cached_desc.height = 32;
+        const auto cached = pool.acquire(cached_desc);
+        REQUIRE(cached);
+    }
+
+    REQUIRE(pool.stats().cached == 1);
+    REQUIRE(pool.stats().cached_bytes == 32ULL * 32ULL * 8ULL);
+    pool.trim(0);
+    REQUIRE(pool.stats().cached == 0);
+    REQUIRE(pool.stats().cached_bytes == 0);
+    REQUIRE(pool.stats().total_bytes == 16ULL * 16ULL * 8ULL);
+    REQUIRE(live);
+}
+
 TEST_CASE("Texture pool supports concurrent leases", "[gpu][pool]") {
     const auto device = lunar::gpu::GpuDevice::create_headless();
     lunar::gpu::TexturePool pool(device->device(), 8ULL * 1024ULL * 1024ULL);

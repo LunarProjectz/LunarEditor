@@ -39,6 +39,7 @@ struct TexturePoolStats {
     std::uint64_t leased{0};
     std::uint64_t cached{0};
     std::uint64_t total_bytes{0};
+    std::uint64_t cached_bytes{0};
     std::uint64_t peak_bytes{0};
 };
 

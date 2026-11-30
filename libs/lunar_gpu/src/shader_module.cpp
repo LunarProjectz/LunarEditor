@@ -78,7 +78,8 @@ void on_compilation_info(
     callback.userdata1 = &result;
 
     const WGPUFuture future = wgpuShaderModuleGetCompilationInfo(module, callback);
-    WGPUFutureWaitInfo wait{WGPUFuture{future.id}, 0};
+    WGPUFutureWaitInfo wait = WGPU_FUTURE_WAIT_INFO_INIT;
+    wait.future = future;
     const WGPUWaitStatus wait_status = wgpuInstanceWaitAny(instance, 1, &wait, kCompilationTimeoutNs);
     if (wait_status != WGPUWaitStatus_Success || wait.completed == 0 || !result.ready) {
         wgpuShaderModuleRelease(module);
@@ -134,9 +135,9 @@ bool ShaderModule::reload_if_changed() {
         return false;
     }
 
-    std::string updated;
+    ShaderFileSnapshot snapshot;
     try {
-        updated = source_.read_current();
+        snapshot = source_.read_snapshot();
     } catch (const std::exception&) {
         return false;
     }
@@ -145,14 +146,14 @@ bool ShaderModule::reload_if_changed() {
     WGPUShaderModule next = compile(
         instance_,
         device_,
-        updated,
+        snapshot.source,
         source_.path(),
         error);
     if (next == nullptr) {
         return false;
     }
 
-    source_.commit(std::move(updated));
+    source_.commit(std::move(snapshot));
     wgpuShaderModuleRelease(module_);
     module_ = next;
     return true;

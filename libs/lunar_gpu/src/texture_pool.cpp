@@ -101,6 +101,7 @@ struct PoolState {
     std::unordered_map<TextureKey, std::list<CachedTexture>::iterator, TextureKeyHash> index;
     TexturePoolStats stats;
     std::uint64_t total_bytes{0};
+    std::uint64_t cached_bytes{0};
     std::mutex generation_mutex;
     std::uint64_t generation{0};
 
@@ -117,13 +118,15 @@ struct PoolState {
             wgpuTextureRelease(entry->texture);
         }
         total_bytes -= entry->bytes;
+        cached_bytes -= entry->bytes;
         ++stats.evicted;
         index.erase(entry->key);
         lru.erase(entry);
     }
 
     void evict_until_fit(std::uint64_t incoming_bytes) noexcept {
-        while (total_bytes + incoming_bytes > max_bytes && !lru.empty()) {
+        while (!lru.empty()
+            && (total_bytes > max_bytes || incoming_bytes > max_bytes - total_bytes)) {
             destroy_cached(std::prev(lru.end()));
         }
     }
@@ -152,6 +155,7 @@ struct PoolState {
             if (!index.contains(key)) {
                 lru.push_front(CachedTexture{texture, key, bytes});
                 index.emplace(key, lru.begin());
+                cached_bytes += bytes;
                 ++stats.cached;
                 return;
             }
@@ -211,6 +215,7 @@ TextureLease TexturePool::acquire(const TextureDesc& desc) {
         WGPUTexture texture = entry->texture;
         state_->index.erase(found);
         state_->lru.erase(entry);
+        state_->cached_bytes -= bytes;
         --state_->stats.cached;
         ++state_->stats.reused;
         ++state_->stats.leased;
@@ -236,7 +241,8 @@ TextureLease TexturePool::acquire(const TextureDesc& desc) {
     }
 
     state_->evict_until_fit(bytes);
-    if (state_->total_bytes + bytes > state_->max_bytes) {
+    if (state_->total_bytes > state_->max_bytes
+        || bytes > state_->max_bytes - state_->total_bytes) {
         return {};
     }
 
@@ -301,7 +307,7 @@ void TexturePool::trim(std::uint64_t keep_bytes) noexcept {
         return;
     }
     std::lock_guard lock(state_->mutex);
-    while (state_->total_bytes > keep_bytes && !state_->lru.empty()) {
+    while (state_->cached_bytes > keep_bytes && !state_->lru.empty()) {
         state_->destroy_cached(std::prev(state_->lru.end()));
     }
 }
@@ -313,6 +319,7 @@ TexturePoolStats TexturePool::stats() const {
     std::lock_guard lock(state_->mutex);
     TexturePoolStats result = state_->stats;
     result.total_bytes = state_->total_bytes;
+    result.cached_bytes = state_->cached_bytes;
     result.cached = state_->lru.size();
     return result;
 }

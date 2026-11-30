@@ -183,3 +183,9 @@ Session in progress on branch `overnight/lunar-build`.
 - Added 13 GPU test cases covering device backends, shader files/reload, invalid shader handling, pool reuse, LRU eviction, format/mip accounting, trim/clear, and concurrent leases.
 - macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 244/244.
 - Known boundary: hot reload is polled by the caller at a frame boundary; M3.2 will own the frame loop that calls it. Dawn prints validation diagnostics for the deliberate invalid-WGSL tests.
+
+### 2026-11-30 10:10 CST — M3.1 review hardening
+
+- Reviewed the M3.1 GPU layer against the Dawn headers. The reported stale `WGPUTextureDescriptor` field order was not present; the current descriptor has the required 10 fields and compiles.
+- Fixed real findings: adapter info is now queried before device creation; `poll_events()` exposes device-lost delivery; pool trim now uses a separate cached-byte budget and guards eviction arithmetic against overflow; shader reload commits file metadata captured with the bytes and `source()` returns a copy.
+- Added texture-property and trim-with-live-lease tests. Debug and Release remain at 0 warnings with 246/246 CTest entries.

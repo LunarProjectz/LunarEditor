@@ -97,7 +97,8 @@ void on_uncaptured_error(
     callback.userdata1 = &request;
 
     const WGPUFuture future = wgpuInstanceRequestAdapter(instance, &options, callback);
-    WGPUFutureWaitInfo wait{WGPUFuture{future.id}, 0};
+    WGPUFutureWaitInfo wait = WGPU_FUTURE_WAIT_INFO_INIT;
+    wait.future = future;
     const WGPUWaitStatus wait_status = wgpuInstanceWaitAny(instance, 1, &wait, kRequestTimeoutNs);
     if (wait_status != WGPUWaitStatus_Success || wait.completed == 0) {
         throw std::runtime_error(
@@ -125,7 +126,8 @@ void on_uncaptured_error(
     callback.userdata1 = &request;
 
     const WGPUFuture future = wgpuAdapterRequestDevice(adapter, &descriptor, callback);
-    WGPUFutureWaitInfo wait{WGPUFuture{future.id}, 0};
+    WGPUFutureWaitInfo wait = WGPU_FUTURE_WAIT_INFO_INIT;
+    wait.future = future;
     const WGPUWaitStatus wait_status = wgpuInstanceWaitAny(instance, 1, &wait, kRequestTimeoutNs);
     if (wait_status != WGPUWaitStatus_Success || wait.completed == 0) {
         throw std::runtime_error(
@@ -173,6 +175,23 @@ std::unique_ptr<GpuDevice> GpuDevice::create_headless(WGPUBackendType backend) {
         throw;
     }
 
+    WGPUAdapterInfo raw_info = WGPU_ADAPTER_INFO_INIT;
+    GpuDeviceInfo info;
+    if (wgpuAdapterGetInfo(adapter, &raw_info) == WGPUStatus_Success) {
+        info.vendor = to_string(raw_info.vendor);
+        info.architecture = to_string(raw_info.architecture);
+        info.device = to_string(raw_info.device);
+        info.description = to_string(raw_info.description);
+        info.backend = raw_info.backendType;
+        info.adapter_type = raw_info.adapterType;
+        info.fallback = raw_info.adapterType == WGPUAdapterType_CPU;
+        info.vendor_id = raw_info.vendorID;
+        info.device_id = raw_info.deviceID;
+        wgpuAdapterInfoFreeMembers(raw_info);
+    } else if (backend != WGPUBackendType_Undefined) {
+        info.backend = backend;
+    }
+
     WGPUDevice device = nullptr;
     try {
         device = request_device(instance, adapter);
@@ -188,20 +207,6 @@ std::unique_ptr<GpuDevice> GpuDevice::create_headless(WGPUBackendType backend) {
         wgpuAdapterRelease(adapter);
         wgpuInstanceRelease(instance);
         throw std::runtime_error("Dawn device did not provide a default queue");
-    }
-
-    WGPUAdapterInfo raw_info = WGPU_ADAPTER_INFO_INIT;
-    GpuDeviceInfo info;
-    if (wgpuAdapterGetInfo(adapter, &raw_info) == WGPUStatus_Success) {
-        info.vendor = to_string(raw_info.vendor);
-        info.architecture = to_string(raw_info.architecture);
-        info.device = to_string(raw_info.device);
-        info.description = to_string(raw_info.description);
-        info.backend = raw_info.backendType;
-        info.adapter_type = raw_info.adapterType;
-        info.vendor_id = raw_info.vendorID;
-        info.device_id = raw_info.deviceID;
-        wgpuAdapterInfoFreeMembers(raw_info);
     }
 
     return std::unique_ptr<GpuDevice>(
@@ -241,6 +246,12 @@ WGPUQueue GpuDevice::queue() const noexcept {
 
 const GpuDeviceInfo& GpuDevice::info() const noexcept {
     return info_;
+}
+
+void GpuDevice::poll_events() const noexcept {
+    if (instance_ != nullptr) {
+        wgpuInstanceProcessEvents(instance_);
+    }
 }
 
 } // namespace lunar::gpu

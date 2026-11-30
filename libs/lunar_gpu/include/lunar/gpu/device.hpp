@@ -38,6 +38,10 @@ public:
     [[nodiscard]] WGPUQueue queue() const noexcept;
     [[nodiscard]] const GpuDeviceInfo& info() const noexcept;
 
+    /// Delivers pending instance callbacks such as device-lost. Call once per
+    /// frame when the caller owns an event loop.
+    void poll_events() const noexcept;
+
 private:
     GpuDevice(
         WGPUInstance instance,

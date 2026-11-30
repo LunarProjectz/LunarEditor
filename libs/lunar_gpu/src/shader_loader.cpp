@@ -93,7 +93,7 @@ bool ShaderSource::reload_if_changed() {
     return true;
 }
 
-std::string_view ShaderSource::source() const {
+std::string ShaderSource::source() const {
     std::lock_guard lock(mutex_);
     return source_;
 }
@@ -103,20 +103,40 @@ bool ShaderSource::file_changed() const {
     return metadata_changed();
 }
 
-std::string ShaderSource::read_current() const {
-    return read_file(path_);
+ShaderFileSnapshot ShaderSource::read_snapshot() const {
+    struct FileMeta {
+        std::filesystem::file_time_type modified{};
+        std::uintmax_t size{0};
+    };
+    const auto read_meta = [this]() -> FileMeta {
+        std::error_code error;
+        const auto modified = std::filesystem::last_write_time(path_, error);
+        if (error) {
+            return {};
+        }
+        const auto size = std::filesystem::file_size(path_, error);
+        return {modified, error ? 0 : size};
+    };
+
+    const FileMeta before = read_meta();
+    std::string source = read_file(path_);
+    FileMeta after = read_meta();
+    if (after.modified != before.modified || after.size != before.size) {
+        // The file changed while it was being read; re-read once and record the
+        // metadata observed after the second read.
+        source = read_file(path_);
+        after = read_meta();
+    }
+
+    const std::uintmax_t size = after.size != 0 ? after.size : source.size();
+    return {std::move(source), after.modified, size};
 }
 
-void ShaderSource::commit(std::string source) {
+void ShaderSource::commit(ShaderFileSnapshot snapshot) {
     std::lock_guard lock(mutex_);
-    std::error_code error;
-    const auto modified = std::filesystem::last_write_time(path_, error);
-    if (!error) {
-        modified_ = modified;
-    }
-    const auto size = std::filesystem::file_size(path_, error);
-    size_ = error ? source.size() : size;
-    source_ = std::move(source);
+    modified_ = snapshot.modified;
+    size_ = snapshot.size;
+    source_ = std::move(snapshot.source);
 }
 
 std::string ShaderSource::snapshot() const {
