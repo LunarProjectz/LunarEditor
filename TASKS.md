@@ -18,7 +18,7 @@
 
 ## Milestone 3: Dawn GPU Engine & Render DAG (`libs/lunar_gpu`)
 - [x] **M3.1** Initialize `dawn::webgpu_dawn` headless device, WGSL shader loader (with debug hot-reload), and `RGBA16Float`/`RGBA32Float` LRU `TexturePool`. — Verified: Dawn `20261111.144539` (Metal) initializes headlessly; shader compilation info rejects invalid WGSL and hot reload keeps the last good module; texture pool enforces byte budgets, RGBA16/32Float, mip accounting, LRU eviction, and concurrent leases. macOS arm64 Debug/Release `-j 6` builds have 0 warnings; both pass 244/244 CTest entries.
-- [ ] **M3.2** Implement DAG compiler (`RenderNode`, `xxHash64` cache keys, dead-node culling, `PixelOpNode` shader fusion).
+- [x] **M3.2** Implement DAG compiler (`RenderNode`, `xxHash64` cache keys, dead-node culling, `PixelOpNode` shader fusion). — Verified: typed 2D layer DAG with parent transforms, evaluated masks/effects/opacity, track-matte wiring, adjustment layers, conservative occluder culling, 8-stage PixelOp fusion, contiguous 3D/precomp/temporal/plugin deferral nodes, and deterministic streaming xxHash64 cache keys. `docs/RENDER_GRAPH_IMPLEMENTATION.md` records the node/input/status contract. macOS arm64 Debug/Release `-j 6` builds have 0 warnings; both pass 270/270 CTest entries.
 - [ ] **M3.3** Implement core WGSL shaders: 2D affine/3D perspective transform, GPU bezier mask rasterizer, all 15 blend modes, track mattes, and OpenColorIO (`ACEScg` -> sRGB) display transform.
 - [ ] **M3.4** Build headless Golden Frame test runner (`tests/golden`) with PSNR >= 45 dB verification.
 

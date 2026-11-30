@@ -58,9 +58,11 @@ catch_discover_tests(lunar_aep_tests
 
 add_executable(lunar_gpu_tests
     gpu_device_test.cpp
+    gpu_render_graph_test.cpp
     gpu_shader_loader_test.cpp
     gpu_shader_module_test.cpp
-    gpu_texture_pool_test.cpp)
+    gpu_texture_pool_test.cpp
+    gpu_xxhash64_test.cpp)
 target_link_libraries(lunar_gpu_tests PRIVATE lunar_gpu Catch2::Catch2WithMain)
 catch_discover_tests(lunar_gpu_tests
     TEST_PREFIX "unit/gpu/"

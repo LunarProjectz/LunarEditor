@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1.
-- Current task: Milestone 3 in progress; M3.2 is next.
-- Build / CTest: M3.1 checkpoint `c21f464`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 244/244 CTest entries.
-- Golden Frame PSNR: not applicable yet; M3.4 owns the PSNR harness.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1, M3.2.
+- Current task: M3.3 core WGSL shaders.
+- Build / CTest: M3.2 checkpoint `541ec9f`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 270/270 CTest entries.
+- Golden Frame PSNR: not applicable yet; M3.4 owns the PSNR harness. M3.2 added no shaders or GPU readbacks.
 - REA findings: no AE rule recovered; M2 import fidelity remains bounded as documented in `docs/RESEARCH_NOTES.md`.
-- Next step: implement the typed render DAG compiler with xxHash64 cache keys, dead-node culling, and PixelOpNode shader fusion for M3.2.
+- Next step: implement the M3.3 WGSL shaders for 2D affine/3D perspective transform, bezier masks, 15 blend modes, track mattes, and the ACEScg-to-sRGB display transform.
 
 ## Session entries
 
@@ -189,3 +189,16 @@ Session in progress on branch `overnight/lunar-build`.
 - Reviewed the M3.1 GPU layer against the Dawn headers. The reported stale `WGPUTextureDescriptor` field order was not present; the current descriptor has the required 10 fields and compiles.
 - Fixed real findings: adapter info is now queried before device creation; `poll_events()` exposes device-lost delivery; pool trim now uses a separate cached-byte budget and guards eviction arithmetic against overflow; shader reload commits file metadata captured with the bytes and `source()` returns a copy.
 - Added texture-property and trim-with-live-lease tests. Debug and Release remain at 0 warnings with 246/246 CTest entries.
+
+### 2026-11-30 11:20 CST — M3.2 complete
+
+- Added a streaming xxHash64 implementation validated against the official XXH64 sanity vectors (empty, 1-byte, 4-byte, 14-byte, and 222-byte cases with seeds 0 and PRIME32) plus chunk-boundary tests.
+- Added `RenderGraph`, `RenderNode`, `RenderNodeKind` (12 spec kinds plus an append-only `Precomp` boundary), `RenderNodeStatus`, `PixelOp`, `MaskPathValue`, `RenderConfig`, `RenderContext`, `CompileStats`, and `CompileIssue`.
+- Implemented the scene-to-DAG compiler: half-open layer activity, evaluated opacity/transform/effect/mask properties, parent world matrices with cycle/depth guards, mask shape interpolation, bottom-to-top compositing, track-matte input wiring and matte opacity, adjustment-layer application, and conservative opaque-full-frame culling.
+- Routed imported effects into fusable PixelOp stages, ComputeFX, TemporalML, Scene3DPBR, PluginIPC, and time-jitter deferrals. Adjacent fusable stages collapse up to eight per node; compute/mask/composite/display boundaries split chains.
+- Grouped contiguous 3D participants into one deferred `Scene3DPBR` node and emitted precomps as deferred boundaries rather than fabricating pixels. Media, text/shape, ML, plugin, and time-jitter content is explicitly deferred.
+- Added deterministic cache keys over node kind/status, effective resolution, precision, color pipeline key, ordered input keys, and quantized payloads. EntityIds are excluded except for media source identity until M5 content hashing exists.
+- Added 4 xxHash64 and 22 render-graph test cases, including parent cycles, mask interpolation, matte reuse, adjustment scope, occluder conservatism, 3D batching, precomp boundaries, and cache-key stability/sensitivity.
+- Documented the implementation contract in `docs/RENDER_GRAPH_IMPLEMENTATION.md`.
+- macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 270/270.
+- Known boundary: no WGSL execution/readback yet (M3.3/M3.4), 3D and precomp nodes are deferred, and the compiler does not yet consume real AE benchmark fixtures for render-graph validation.
