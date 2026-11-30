@@ -1,45 +1,206 @@
 #include "widgets.hpp"
-
 #include "graph_editor.hpp"
+#include "timeline_widget.hpp"
+#include "../ui/icons.hpp"
+#include "../ui/tokens.hpp"
+#include "../workspace/session.hpp"
 
 #include <QHBoxLayout>
-#include <QStackedWidget>
+#include <QLabel>
+#include <QLineEdit>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QTabBar>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <cmath>
+
 QWidget* makeTimelinePanel(StudioSession& session)
 {
+    using namespace lunar::ui;
+
     auto* panel = new QWidget;
+    panel->setObjectName("timeline-panel");
     auto* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    auto* pages = new QStackedWidget(panel);
-    pages->addWidget(makeTimeline(session));
-    pages->addWidget(new GraphEditorWidget(session, pages));
+    // Top AE Composition Tab Strip + Search + Graph Editor toggle (22px compact chrome)
+    auto* topBar = new QWidget(panel);
+    topBar->setObjectName("timeline-top-strip");
+    topBar->setFixedHeight(kTabHeight + 2);
+    topBar->setStyleSheet("QWidget#timeline-top-strip { background: #262626; border-bottom: 1px solid #1d1d1d; }");
+    auto* topLayout = new QHBoxLayout(topBar);
+    topLayout->setContentsMargins(2, 0, 6, 0);
+    topLayout->setSpacing(4);
 
-    auto* toolbar = new QHBoxLayout;
-    toolbar->setContentsMargins(8, 2, 8, 2);
-    auto* tracks = new QToolButton(panel);
-    tracks->setText(tracks->tr("Timeline"));
-    tracks->setCheckable(true);
-    tracks->setChecked(true);
-    auto* graph = new QToolButton(panel);
-    graph->setText(graph->tr("Graph Editor"));
-    graph->setObjectName("timeline-graph-toggle");
-    graph->setCheckable(true);
-    toolbar->addWidget(tracks);
-    toolbar->addWidget(graph);
-    toolbar->addStretch();
-    layout->addLayout(toolbar);
-    layout->addWidget(pages, 1);
+    auto* compTabs = new QTabBar(topBar);
+    compTabs->setObjectName("timeline-comp-tabs");
+    compTabs->setExpanding(false);
+    compTabs->setDrawBase(false);
+    compTabs->setDocumentMode(true);
+    topLayout->addWidget(compTabs);
 
-    const auto setGraph = [pages, tracks, graph](bool visible) {
-        graph->setChecked(visible);
-        tracks->setChecked(!visible);
-        pages->setCurrentIndex(visible ? 1 : 0);
+    topLayout->addStretch(1);
+
+    auto* search = new QLineEdit(topBar);
+    search->setObjectName("timeline-search");
+    search->setAccessibleName("Filter timeline layers");
+    search->setPlaceholderText("Search");
+    search->setClearButtonEnabled(true);
+    search->setFixedWidth(156);
+    search->setFixedHeight(18);
+    topLayout->addWidget(search);
+
+    auto* graphBtn = new QToolButton(topBar);
+    graphBtn->setObjectName("timeline-graph-toggle");
+    graphBtn->setAccessibleName("Graph Editor");
+    graphBtn->setToolTip("Graph Editor — Toggle integrated Value/Speed Graph (Shift+F3)");
+    graphBtn->setIcon(makeIcon(IconId::GraphEditor, 14));
+    graphBtn->setIconSize(QSize(14, 14));
+    graphBtn->setCheckable(true);
+    graphBtn->setFixedSize(22, 18);
+    topLayout->addWidget(graphBtn);
+
+    auto* fitZoomBtn = new QToolButton(topBar);
+    fitZoomBtn->setObjectName("timeline-fit-zoom");
+    fitZoomBtn->setToolTip("Fit entire composition duration");
+    fitZoomBtn->setText("Fit");
+    fitZoomBtn->setFixedHeight(18);
+    topLayout->addWidget(fitZoomBtn);
+
+    layout->addWidget(topBar);
+
+    // Main TimelineWidget with embedded synchronized GraphEditorWidget
+    auto* timeline = new TimelineWidget(session, panel);
+    auto* graph = new GraphEditorWidget(session, timeline, true);
+    graph->setObjectName("timeline-embedded-graph");
+    timeline->setGraphWidget(graph);
+    layout->addWidget(timeline, 1);
+
+    // Bottom AE Timeline Footer Strip (20px) — Mountain Zoom Slider + Status
+    auto* footer = new QWidget(panel);
+    footer->setObjectName("timeline-footer");
+    footer->setFixedHeight(kTimelineFooterHeight);
+    footer->setStyleSheet("QWidget#timeline-footer { background: #262626; border-top: 1px solid #1d1d1d; }");
+    auto* footLayout = new QHBoxLayout(footer);
+    footLayout->setContentsMargins(6, 0, 8, 0);
+    footLayout->setSpacing(6);
+
+    auto* zoomOutLbl = new QLabel("\u25b4", footer);
+    zoomOutLbl->setProperty("role", "muted");
+    zoomOutLbl->setToolTip("Zoom out timeline");
+    auto* zoomSlider = new QSlider(Qt::Horizontal, footer);
+    zoomSlider->setObjectName("timeline-zoom-slider");
+    zoomSlider->setAccessibleName("Timeline zoom");
+    zoomSlider->setRange(0, 100);
+    zoomSlider->setValue(0);
+    zoomSlider->setFixedWidth(136);
+    auto* zoomInLbl = new QLabel("\u25b2", footer);
+    zoomInLbl->setProperty("role", "muted");
+    zoomInLbl->setToolTip("Zoom in timeline");
+
+    auto* statusLbl = new QLabel(footer);
+    statusLbl->setObjectName("timeline-status-label");
+    statusLbl->setProperty("role", "muted");
+
+    footLayout->addWidget(zoomOutLbl);
+    footLayout->addWidget(zoomSlider);
+    footLayout->addWidget(zoomInLbl);
+    footLayout->addStretch(1);
+    footLayout->addWidget(statusLbl);
+    layout->addWidget(footer);
+
+    // Sync Composition Tabs with ProjectDocument
+    const auto refreshTabs = [&session, compTabs, statusLbl] {
+        const QSignalBlocker block(compTabs);
+        while (compTabs->count() > 0)
+            compTabs->removeTab(0);
+        const auto& project = session.document().project();
+        const auto activeId = session.document().active_comp_id();
+        int activeIndex = 0;
+        for (int i = 0; i < static_cast<int>(project.comps.size()); ++i) {
+            const auto& comp = project.comps[static_cast<std::size_t>(i)];
+            const int idx = compTabs->addTab(QString::fromStdString(comp.name));
+            compTabs->setTabData(idx, QVariant::fromValue<qulonglong>(comp.id));
+            if (comp.id == activeId)
+                activeIndex = idx;
+        }
+        if (compTabs->count() > 0)
+            compTabs->setCurrentIndex(activeIndex);
+        if (const auto snap = session.snapshot()) {
+            const double sec = static_cast<double>(snap->duration) / static_cast<double>(lunar::kTicksPerSecond);
+            statusLbl->setText(QString("%1 layers  \u00b7  %2\u00d7%3  \u00b7  %4s @ %5 fps")
+                                   .arg(snap->layers.size())
+                                   .arg(snap->width)
+                                   .arg(snap->height)
+                                   .arg(sec, 0, 'f', 1)
+                                   .arg(snap->frame_rate.value(), 0, 'f', 2));
+        }
     };
-    QObject::connect(graph, &QToolButton::clicked, panel, setGraph);
-    QObject::connect(tracks, &QToolButton::clicked, panel, [setGraph] { setGraph(false); });
+
+    QObject::connect(compTabs, &QTabBar::currentChanged, panel, [&session, compTabs](int idx) {
+        if (idx >= 0) {
+            const auto id = compTabs->tabData(idx).toULongLong();
+            if (id != 0 && id != session.document().active_comp_id())
+                session.openComposition(id);
+        }
+    });
+
+    QObject::connect(search, &QLineEdit::textChanged, timeline, &TimelineWidget::setSearchFilter);
+
+    QObject::connect(graphBtn, &QToolButton::toggled, timeline, &TimelineWidget::setGraphVisible);
+    QObject::connect(timeline, &TimelineWidget::graphVisibleChanged, graphBtn, [graphBtn](bool visible) {
+        const QSignalBlocker block(graphBtn);
+        graphBtn->setChecked(visible);
+    });
+
+    QObject::connect(fitZoomBtn, &QToolButton::clicked, timeline, [&session, timeline] {
+        if (const auto comp = session.snapshot())
+            timeline->setViewRange(0, comp->duration);
+    });
+
+    QObject::connect(zoomSlider, &QSlider::valueChanged, timeline, [&session, timeline](int val) {
+        const auto comp = session.snapshot();
+        if (!comp || comp->duration <= 0)
+            return;
+        // Exponential zoom: 0 => full duration, 100 => ~12 frames
+        const double frac = static_cast<double>(val) / 100.0;
+        const double minSpan = static_cast<double>(std::max<lunar::TimeTicks>(
+            lunar::ticks_from_frame(8, comp->frame_rate), 1));
+        const double maxSpan = static_cast<double>(comp->duration);
+        const double span = maxSpan * std::pow(minSpan / std::max(1.0, maxSpan), frac);
+        const auto [curS, curE] = timeline->viewRange();
+        const double center = 0.5 * static_cast<double>(curS + curE);
+        lunar::TimeTicks nextS = static_cast<lunar::TimeTicks>(std::llround(center - 0.5 * span));
+        lunar::TimeTicks nextE = nextS + static_cast<lunar::TimeTicks>(std::llround(span));
+        if (nextS < 0) {
+            nextE -= nextS;
+            nextS = 0;
+        }
+        if (nextE > comp->duration) {
+            nextS = std::max<lunar::TimeTicks>(0, nextS - (nextE - comp->duration));
+            nextE = comp->duration;
+        }
+        timeline->setViewRange(nextS, nextE);
+    });
+
+    QObject::connect(timeline, &TimelineWidget::viewRangeChanged, zoomSlider, [&session, zoomSlider](lunar::TimeTicks s, lunar::TimeTicks e) {
+        const auto comp = session.snapshot();
+        if (!comp || comp->duration <= 0)
+            return;
+        const double minSpan = static_cast<double>(std::max<lunar::TimeTicks>(
+            lunar::ticks_from_frame(8, comp->frame_rate), 1));
+        const double maxSpan = static_cast<double>(comp->duration);
+        const double ratio = std::clamp(static_cast<double>(e - s) / std::max(1.0, maxSpan), minSpan / maxSpan, 1.0);
+        const double frac = std::log(ratio) / std::log(std::max(1.0e-6, minSpan / maxSpan));
+        const QSignalBlocker block(zoomSlider);
+        zoomSlider->setValue(std::clamp(static_cast<int>(std::llround(frac * 100.0)), 0, 100));
+    });
+
+    QObject::connect(&session, &StudioSession::sceneChanged, panel, refreshTabs);
+    refreshTabs();
     return panel;
 }

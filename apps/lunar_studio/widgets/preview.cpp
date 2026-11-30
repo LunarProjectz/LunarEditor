@@ -1,11 +1,17 @@
 #include "viewport.hpp"
 #include "widgets.hpp"
+#include "../ui/icons.hpp"
+#include "../ui/tokens.hpp"
 #include "../workspace/session.hpp"
+#include "lunar/core/evaluator.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
+#include <QPainter>
+#include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -17,7 +23,9 @@
 
 namespace {
 
-QToolButton* makeToolbarButton(const QString& text, const QString& objectName, const QString& accessible,
+using namespace lunar::ui;
+
+QToolButton* makeCompactButton(const QString& text, const QString& objectName, const QString& accessible,
                                const QString& tooltip, bool checkable = false)
 {
     auto* button = new QToolButton;
@@ -26,9 +34,132 @@ QToolButton* makeToolbarButton(const QString& text, const QString& objectName, c
     button->setAccessibleName(accessible);
     button->setToolTip(tooltip);
     button->setCheckable(checkable);
-    button->setAutoRaise(false);
+    button->setAutoRaise(true);
+    button->setFixedHeight(18);
     return button;
 }
+
+// Non-readback vector guide & selected-layer overlay painted purely from CompState.
+class ViewerOverlay final : public QWidget {
+public:
+    ViewerOverlay(StudioSession& session, ViewportWidget& viewport, QWidget* parent)
+        : QWidget(parent), session_(session), viewport_(viewport)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setAttribute(Qt::WA_TranslucentBackground);
+        setObjectName("viewport-guides-overlay");
+        setVisible(false);
+    }
+
+    bool showSafeGuides{false};
+    bool showGrid{false};
+    bool showLayerBounds{false};
+
+    void syncVisibility()
+    {
+        setVisible(showSafeGuides || showGrid || showLayerBounds);
+        if (isVisible()) {
+            raise();
+            update();
+        }
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        const auto comp = session_.snapshot();
+        if (!comp || comp->width <= 0 || comp->height <= 0)
+            return;
+
+        const double zoom = viewport_.effectiveZoom();
+        const auto view = viewport_.view();
+        const double compW = static_cast<double>(comp->width) * zoom;
+        const double compH = static_cast<double>(comp->height) * zoom;
+        const double cx = 0.5 * width() + view.pan_x;
+        const double cy = 0.5 * height() + view.pan_y;
+        const QRectF compRect(cx - 0.5 * compW, cy - 0.5 * compH, compW, compH);
+
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+
+        if (showGrid) {
+            p.setPen(QPen(QColor(110, 165, 240, 64), 1.0));
+            const int step = std::max(16, static_cast<int>(std::round(80.0 * zoom)));
+            for (double x = compRect.left(); x <= compRect.right(); x += step)
+                p.drawLine(QPointF(x, compRect.top()), QPointF(x, compRect.bottom()));
+            for (double y = compRect.top(); y <= compRect.bottom(); y += step)
+                p.drawLine(QPointF(compRect.left(), y), QPointF(compRect.right(), y));
+        }
+
+        if (showSafeGuides) {
+            // Action safe (90%) & Title safe (80%) + center crosshair
+            p.setPen(QPen(QColor(235, 235, 235, 130), 1.0, Qt::DashLine));
+            p.drawRect(compRect.adjusted(compW * 0.05, compH * 0.05, -compW * 0.05, -compH * 0.05));
+            p.drawRect(compRect.adjusted(compW * 0.10, compH * 0.10, -compW * 0.10, -compH * 0.10));
+            p.setPen(QPen(QColor(235, 235, 235, 160), 1.0));
+            p.drawLine(QPointF(cx - 10, cy), QPointF(cx + 10, cy));
+            p.drawLine(QPointF(cx, cy - 10), QPointF(cx, cy + 10));
+        }
+
+        if (showLayerBounds) {
+            const auto it = std::ranges::find(comp->layers, session_.selectedLayer(), &lunar::LayerState::id);
+            if (it != comp->layers.end()) {
+                const auto posVal = lunar::evaluate_property_value_only(it->transform.position, session_.playhead());
+                const auto scaleVal = lunar::evaluate_property_value_only(it->transform.scale, session_.playhead());
+                const auto pos = std::holds_alternative<glm::dvec3>(posVal) ? std::get<glm::dvec3>(posVal) : glm::dvec3(comp->width * 0.5, comp->height * 0.5, 0.0);
+                const auto scl = std::holds_alternative<glm::dvec3>(scaleVal) ? std::get<glm::dvec3>(scaleVal) : glm::dvec3(100.0);
+                const double lx = compRect.left() + pos.x * zoom;
+                const double ly = compRect.top() + pos.y * zoom;
+                const double bw = std::max(24.0, compW * 0.25 * (std::abs(scl.x) / 100.0));
+                const double bh = std::max(24.0, compH * 0.25 * (std::abs(scl.y) / 100.0));
+                const QRectF box(lx - bw * 0.5, ly - bh * 0.5, bw, bh);
+
+                p.setPen(QPen(kAccentBlue, 1.0));
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(box);
+                // Corner transform handles
+                p.setBrush(kTextPrimary);
+                for (const QPointF& pt : {box.topLeft(), box.topRight(), box.bottomLeft(), box.bottomRight()})
+                    p.drawRect(QRectF(pt.x() - 2.5, pt.y() - 2.5, 5.0, 5.0));
+                // Anchor crosshair
+                p.setPen(QPen(kAccentBlue, 1.2));
+                p.drawEllipse(QPointF(lx, ly), 5.0, 5.0);
+                p.drawLine(QPointF(lx - 8, ly), QPointF(lx + 8, ly));
+                p.drawLine(QPointF(lx, ly - 8), QPointF(lx, ly + 8));
+            }
+        }
+    }
+
+private:
+    StudioSession& session_;
+    ViewportWidget& viewport_;
+};
+
+class ViewportContainer final : public QWidget {
+public:
+    ViewportContainer(ViewportWidget* viewport, ViewerOverlay* overlay, QWidget* parent)
+        : QWidget(parent), viewport_(viewport), overlay_(overlay)
+    {
+        setStyleSheet("background: #1d1d1d;");
+        viewport_->setParent(this);
+        overlay_->setParent(this);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QWidget::resizeEvent(event);
+        viewport_->setGeometry(rect());
+        overlay_->setGeometry(rect());
+        if (overlay_->isVisible())
+            overlay_->raise();
+    }
+
+private:
+    ViewportWidget* viewport_;
+    ViewerOverlay* overlay_;
+};
 
 } // namespace
 
@@ -40,20 +171,20 @@ QWidget* makePreview(StudioSession& session)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Hardware / render error banner (only visible on native GPU error; never silently falls back).
-    auto* errorBar = new QWidget;
+    // Hardware / render error banner (only visible on native GPU error; never silently falls back)
+    auto* errorBar = new QWidget(panel);
     errorBar->setObjectName("viewport-error-banner");
     errorBar->setVisible(false);
     errorBar->setStyleSheet(
         "QWidget#viewport-error-banner { background: #3b1f24; border-bottom: 1px solid #8a3f4a; }"
         "QLabel { background: transparent; color: #ffd9de; }");
     auto* errorLayout = new QHBoxLayout(errorBar);
-    errorLayout->setContentsMargins(12, 6, 12, 6);
+    errorLayout->setContentsMargins(10, 4, 10, 4);
     errorLayout->setSpacing(8);
-    auto* errorLabel = new QLabel;
+    auto* errorLabel = new QLabel(errorBar);
     errorLabel->setObjectName("viewport-error-text");
     errorLabel->setWordWrap(true);
-    auto* retryButton = makeToolbarButton(
+    auto* retryButton = makeCompactButton(
         "Retry GPU", "viewport-retry-gpu", "Retry native GPU viewport",
         "Retry initializing the native GPU swapchain");
     retryButton->setVisible(false);
@@ -61,58 +192,100 @@ QWidget* makePreview(StudioSession& session)
     errorLayout->addWidget(retryButton);
     layout->addWidget(errorBar);
 
+    // Zero-readback GPU Viewport + optional non-readback vector guide overlay
     auto* viewport = new ViewportWidget(session, panel);
-    layout->addWidget(viewport, 1);
+    auto* overlay = new ViewerOverlay(session, *viewport, panel);
+    auto* container = new ViewportContainer(viewport, overlay, panel);
+    layout->addWidget(container, 1);
 
-    auto* controls = new QHBoxLayout;
-    controls->setContentsMargins(10, 6, 10, 6);
-    controls->setSpacing(6);
+    // Compact AE Comp Viewer bottom strip (24px)
+    auto* strip = new QWidget(panel);
+    strip->setObjectName("viewport-control-strip");
+    strip->setFixedHeight(kViewerStripHeight);
+    strip->setStyleSheet("QWidget#viewport-control-strip { background: #262626; border-top: 1px solid #1d1d1d; }");
+    auto* controls = new QHBoxLayout(strip);
+    controls->setContentsMargins(6, 2, 8, 2);
+    controls->setSpacing(4);
 
-    auto* zoomCombo = new QComboBox;
+    auto* zoomCombo = new QComboBox(strip);
     zoomCombo->setObjectName("viewport-zoom-combo");
     zoomCombo->setAccessibleName("Preview zoom");
     zoomCombo->addItems({"Fit", "25%", "50%", "100%", "200%", "400%"});
+    zoomCombo->setFixedWidth(56);
+    zoomCombo->setFixedHeight(18);
 
-    auto* zoomOut = makeToolbarButton("-", "viewport-zoom-out", "Zoom out", "Zoom out");
-    auto* zoomIn = makeToolbarButton("+", "viewport-zoom-in", "Zoom in", "Zoom in");
-    auto* resetView = makeToolbarButton("Reset", "viewport-reset-view", "Reset view", "Fit and center viewport");
-    auto* panToggle = makeToolbarButton(
-        "Pan", "viewport-pan-toggle", "Pan tool",
-        "Drag viewport to pan (also middle-drag or Alt+drag)", true);
+    auto* zoomOut = makeCompactButton("-", "viewport-zoom-out", "Zoom out", "Zoom out");
+    zoomOut->setFixedWidth(18);
+    auto* zoomIn = makeCompactButton("+", "viewport-zoom-in", "Zoom in", "Zoom in");
+    zoomIn->setFixedWidth(18);
+    auto* resetView = makeCompactButton("Fit", "viewport-reset-view", "Reset view", "Fit and center viewport");
+    auto* panToggle = makeCompactButton("", "viewport-pan-toggle", "Pan tool",
+                                        "Hand / Pan tool (H, middle-drag, or Alt+drag)", true);
+    panToggle->setIcon(makeIcon(IconId::Hand, 13));
+    panToggle->setIconSize(QSize(13, 13));
+    panToggle->setFixedWidth(20);
 
-    auto* zoomReadout = new QLabel;
+    auto* zoomReadout = new QLabel(strip);
     zoomReadout->setObjectName("viewport-zoom-readout");
     zoomReadout->setProperty("role", "accent");
-    zoomReadout->setMinimumWidth(68);
+    zoomReadout->setMinimumWidth(44);
+    zoomReadout->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
-    auto* resolution = new QComboBox;
+    // Safe Guides / Grid / Bounds menu button
+    auto* guidesBtn = makeCompactButton("", "viewport-guides-btn", "Guides and overlays",
+                                        "Title/Action Safe Guides, Grid & Layer Controls", true);
+    guidesBtn->setIcon(makeIcon(IconId::SafeGuides, 13));
+    guidesBtn->setIconSize(QSize(13, 13));
+    guidesBtn->setFixedWidth(22);
+    guidesBtn->setPopupMode(QToolButton::InstantPopup);
+    auto* guidesMenu = new QMenu(guidesBtn);
+    auto* actSafe = guidesMenu->addAction("Title/Action Safe");
+    actSafe->setCheckable(true);
+    auto* actGrid = guidesMenu->addAction("Proportional Grid");
+    actGrid->setCheckable(true);
+    auto* actBounds = guidesMenu->addAction("Layer Bounding Box & Anchor");
+    actBounds->setCheckable(true);
+    guidesBtn->setMenu(guidesMenu);
+
+    auto* resolution = new QComboBox(strip);
     resolution->setObjectName("viewport-resolution-combo");
     resolution->setAccessibleName("Preview resolution");
     resolution->addItems({"Full", "Half", "Quarter", "Auto"});
+    resolution->setFixedWidth(64);
+    resolution->setFixedHeight(18);
 
-    auto* channelR = makeToolbarButton("R", "channel-r", "Red channel", "Toggle red channel", true);
-    auto* channelG = makeToolbarButton("G", "channel-g", "Green channel", "Toggle green channel", true);
-    auto* channelB = makeToolbarButton("B", "channel-b", "Blue channel", "Toggle blue channel", true);
-    auto* channelA = makeToolbarButton("A", "channel-a", "Alpha channel", "Toggle alpha channel", true);
+    auto* channelR = makeCompactButton("R", "channel-r", "Red channel", "Toggle red channel", true);
+    auto* channelG = makeCompactButton("G", "channel-g", "Green channel", "Toggle green channel", true);
+    auto* channelB = makeCompactButton("B", "channel-b", "Blue channel", "Toggle blue channel", true);
+    auto* channelA = makeCompactButton("A", "channel-a", "Alpha channel", "Toggle alpha channel", true);
+    for (auto* ch : {channelR, channelG, channelB, channelA}) {
+        ch->setFixedSize(18, 18);
+        ch->setChecked(true);
+    }
     channelR->setProperty("channel", "r");
     channelG->setProperty("channel", "g");
     channelB->setProperty("channel", "b");
     channelA->setProperty("channel", "a");
-    channelR->setChecked(true);
-    channelG->setChecked(true);
-    channelB->setChecked(true);
-    channelA->setChecked(true);
 
-    auto* transparency = new QCheckBox("Transparency");
+    auto* transparency = new QCheckBox(strip);
     transparency->setObjectName("viewport-checkerboard");
+    transparency->setAccessibleName("Toggle Transparency Grid");
+    transparency->setToolTip("Toggle Transparency Grid");
+    transparency->setText("Grid");
     transparency->setChecked(true);
 
-    auto* frameHud = new QLabel(viewport->isNativeMode() ? "-- ms" : "Offscreen");
+    auto* cameraLbl = new QLabel("Active Camera", strip);
+    cameraLbl->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    cameraLbl->setProperty("role", "muted");
+
+    auto* frameHud = new QLabel(viewport->isNativeMode() ? "-- ms" : "Offscreen", strip);
     frameHud->setObjectName("viewport-frame-ms");
     frameHud->setProperty("role", "accent");
 
-    auto* metrics = new QLabel;
+    auto* metrics = new QLabel(strip);
     metrics->setObjectName("viewport-metrics");
+    metrics->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    metrics->setMinimumWidth(0);
     metrics->setProperty("role", "muted");
 
     controls->addWidget(zoomCombo);
@@ -121,26 +294,30 @@ QWidget* makePreview(StudioSession& session)
     controls->addWidget(resetView);
     controls->addWidget(panToggle);
     controls->addWidget(zoomReadout);
+    controls->addWidget(guidesBtn);
     controls->addWidget(resolution);
     controls->addWidget(channelR);
     controls->addWidget(channelG);
     controls->addWidget(channelB);
     controls->addWidget(channelA);
     controls->addWidget(transparency);
+    controls->addSpacing(4);
+    controls->addWidget(cameraLbl);
     controls->addStretch(1);
     controls->addWidget(frameHud);
+    controls->addSpacing(6);
     controls->addWidget(metrics);
-    layout->addLayout(controls);
+    layout->addWidget(strip);
 
     static constexpr std::array<double, 6> kZoomPresets{0.0, 0.25, 0.5, 1.0, 2.0, 4.0};
 
-    const auto syncViewControls = [viewport, &session, zoomCombo, panToggle, zoomReadout, resolution,
+    const auto syncViewControls = [viewport, overlay, &session, zoomCombo, panToggle, zoomReadout, resolution,
                                    channelR, channelG, channelB, channelA, transparency, metrics] {
         const auto view = viewport->view();
         const double effective = viewport->effectiveZoom();
         const int percent = std::max(1, qRound(effective * 100.0));
         zoomReadout->setText(view.zoom <= 0.0
-                                 ? QString("Fit · %1%").arg(percent)
+                                 ? QString("Fit %1%").arg(percent)
                                  : QString("%1%").arg(percent));
 
         {
@@ -152,9 +329,8 @@ QWidget* makePreview(StudioSession& session)
                     break;
                 }
             }
-            if (matched >= 0) {
+            if (matched >= 0)
                 zoomCombo->setCurrentIndex(matched);
-            }
         }
         {
             const QSignalBlocker blocker(panToggle);
@@ -181,27 +357,41 @@ QWidget* makePreview(StudioSession& session)
         if (const auto comp = session.snapshot()) {
             const auto extent = viewport->surfaceExtent();
             const double dpr = view.device_pixel_ratio > 0.0 ? view.device_pixel_ratio : viewport->devicePixelRatioF();
-            QString text = QString("%1 × %2  /  %3 fps  ·  %4×")
+            QString text = QString("%1\u00d7%2  %3fps  %4x")
                                .arg(comp->width)
                                .arg(comp->height)
-                               .arg(comp->frame_rate.value())
+                               .arg(comp->frame_rate.value(), 0, 'f', 0)
                                .arg(dpr, 0, 'f', 1);
-            if (extent.width > 0U && extent.height > 0U) {
-                text += QString(" (%1×%2)").arg(extent.width).arg(extent.height);
-            }
+            if (extent.width > 0U && extent.height > 0U)
+                text += QString(" (%1\u00d7%2)").arg(extent.width).arg(extent.height);
             metrics->setText(text);
         }
+        if (overlay->isVisible())
+            overlay->update();
     };
 
+    const auto syncGuides = [overlay, guidesBtn, actSafe, actGrid, actBounds] {
+        overlay->showSafeGuides = actSafe->isChecked();
+        overlay->showGrid = actGrid->isChecked();
+        overlay->showLayerBounds = actBounds->isChecked();
+        guidesBtn->setChecked(overlay->showSafeGuides || overlay->showGrid || overlay->showLayerBounds);
+        overlay->syncVisibility();
+    };
+    QObject::connect(actSafe, &QAction::toggled, overlay, syncGuides);
+    QObject::connect(actGrid, &QAction::toggled, overlay, syncGuides);
+    QObject::connect(actBounds, &QAction::toggled, overlay, syncGuides);
+
     QObject::connect(zoomCombo, &QComboBox::currentIndexChanged, viewport, [viewport](int index) {
-        if (index >= 0 && index < static_cast<int>(kZoomPresets.size())) {
+        if (index >= 0 && index < static_cast<int>(kZoomPresets.size()))
             viewport->setZoom(kZoomPresets[static_cast<std::size_t>(index)]);
-        }
     });
     QObject::connect(zoomOut, &QToolButton::clicked, viewport, [viewport] { viewport->zoomBy(1.0 / 1.25); });
     QObject::connect(zoomIn, &QToolButton::clicked, viewport, [viewport] { viewport->zoomBy(1.25); });
     QObject::connect(resetView, &QToolButton::clicked, viewport, &ViewportWidget::resetView);
     QObject::connect(panToggle, &QToolButton::toggled, viewport, &ViewportWidget::setPanToolActive);
+    QObject::connect(&session, &StudioSession::toolChanged, viewport, [&session, viewport] {
+        viewport->setPanToolActive(session.activeTool() == StudioSession::Tool::Hand);
+    });
     QObject::connect(resolution, &QComboBox::currentIndexChanged, viewport, [viewport](int index) {
         viewport->setResolutionDivisor(index == 3 ? 0U : 1U << std::clamp(index, 0, 2));
     });
@@ -222,17 +412,24 @@ QWidget* makePreview(StudioSession& session)
 
     QObject::connect(viewport, &ViewportWidget::viewChanged, panel, syncViewControls);
     QObject::connect(&session, &StudioSession::sceneChanged, panel, syncViewControls);
+    QObject::connect(&session, &StudioSession::selectionChanged, overlay, [overlay] {
+        if (overlay->isVisible())
+            overlay->update();
+    });
+    QObject::connect(&session, &StudioSession::timeChanged, overlay, [overlay] {
+        if (overlay->isVisible())
+            overlay->update();
+    });
 
     QObject::connect(
         viewport, &ViewportWidget::telemetryChanged, panel,
         [viewport, frameHud, syncViewControls](bool presented, double frameMs, std::uint32_t, std::uint32_t) {
-            if (!viewport->isNativeMode()) {
+            if (!viewport->isNativeMode())
                 frameHud->setText("Offscreen");
-            } else if (!viewport->lastError().isEmpty()) {
+            else if (!viewport->lastError().isEmpty())
                 frameHud->setText("GPU Error");
-            } else if (presented) {
+            else if (presented)
                 frameHud->setText(QString("%1 ms").arg(frameMs, 0, 'f', 1));
-            }
             syncViewControls();
         });
 
@@ -243,9 +440,8 @@ QWidget* makePreview(StudioSession& session)
             errorBar->setVisible(hasError);
             errorLabel->setText(error);
             retryButton->setVisible(fatal);
-            if (hasError) {
+            if (hasError)
                 frameHud->setText("GPU Error");
-            }
         });
 
     syncViewControls();

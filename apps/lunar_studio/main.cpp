@@ -1,18 +1,28 @@
+#include "widgets/graph_editor.hpp"
+#include "widgets/timeline_widget.hpp"
 #include "widgets/viewport.hpp"
+#include "workspace/effect_controls.hpp"
 #include "workspace/session.hpp"
 #include "workspace/workspace.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QDockWidget>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QMenu>
+#include <QScreen>
 #include <QSettings>
 #include <QStyleFactory>
+#include <QTextStream>
 #include <QTimer>
 #include <QToolButton>
+#include <QWindow>
 
 #include <algorithm>
 #include <cstdint>
@@ -21,7 +31,171 @@
 
 namespace {
 
-int runViewportBenchmark(QApplication& app, int durationMs)
+QScreen* resolveScreen(const QString& spec)
+{
+    const auto screens = QGuiApplication::screens();
+    if (screens.isEmpty())
+        return nullptr;
+    if (spec.isEmpty() || spec.compare("primary", Qt::CaseInsensitive) == 0)
+        return QGuiApplication::primaryScreen();
+    if (spec.compare("secondary", Qt::CaseInsensitive) == 0) {
+        QScreen* primary = QGuiApplication::primaryScreen();
+        for (QScreen* s : screens) {
+            if (s && s != primary)
+                return s;
+        }
+        return primary;
+    }
+    bool ok = false;
+    const int idx = spec.toInt(&ok);
+    if (ok && idx >= 0 && idx < screens.size())
+        return screens.at(idx);
+    return QGuiApplication::primaryScreen();
+}
+
+void placeWindowOnScreen(QWidget& window, const QString& screenSpec, bool withoutActivating)
+{
+    if (withoutActivating)
+        window.setAttribute(Qt::WA_ShowWithoutActivating, true);
+    if (screenSpec.isEmpty())
+        return;
+    if (QScreen* screen = resolveScreen(screenSpec)) {
+        const QRect avail = screen->availableGeometry();
+        const int x = avail.x() + std::max(0, (avail.width() - window.width()) / 2);
+        const int y = avail.y() + std::max(0, (avail.height() - window.height()) / 2);
+        if (!ViewportWidget::isOffscreenPlatform()) {
+            (void)window.winId();
+            if (QWindow* wh = window.windowHandle())
+                wh->setScreen(screen);
+        }
+        window.move(x, y);
+    }
+}
+
+void setViewerOverlays(QMainWindow& window, bool safeOn, bool bboxOn)
+{
+    if (auto* guides = window.findChild<QToolButton*>("viewport-guides-btn")) {
+        if (auto* menu = guides->menu()) {
+            for (auto* act : menu->actions()) {
+                if (act->text().contains("Safe"))
+                    act->setChecked(safeOn);
+                else if (act->text().contains("Bounding"))
+                    act->setChecked(bboxOn);
+            }
+        }
+    }
+}
+
+void setLayerExpandedState(TimelineWidget* tracks, int layerIndex, bool want)
+{
+    if (tracks && tracks->isLayerExpanded(layerIndex) != want)
+        tracks->toggleLayerExpanded(layerIndex);
+}
+
+void setGraphVisibleState(QToolButton* graphBtn, TimelineWidget* tracks, bool want)
+{
+    if (graphBtn && tracks && tracks->isGraphVisible() != want)
+        graphBtn->click();
+}
+
+void applyQaState(QMainWindow& window, const QString& mode)
+{
+    auto* session = window.findChild<StudioSession*>();
+    auto* tracks = window.findChild<TimelineWidget*>("timeline-tracks");
+    auto* graphBtn = window.findChild<QToolButton*>("timeline-graph-toggle");
+    auto* graph = window.findChild<GraphEditorWidget*>("timeline-embedded-graph");
+    if (!session || !tracks)
+        return;
+
+    if (mode == "default") {
+        setGraphVisibleState(graphBtn, tracks, false);
+        setLayerExpandedState(tracks, 1, false);
+        setViewerOverlays(window, false, false);
+        if (auto* proj = window.findChild<QDockWidget*>("Project")) {
+            proj->show();
+            proj->raise();
+        }
+        if (auto* props = window.findChild<QDockWidget*>("Properties")) {
+            props->show();
+            props->raise();
+        }
+        if (auto* prev = window.findChild<QDockWidget*>("Preview")) {
+            prev->show();
+            prev->raise();
+        }
+    } else if (mode == "timeline_expanded") {
+        setGraphVisibleState(graphBtn, tracks, false);
+        setViewerOverlays(window, false, false);
+        setLayerExpandedState(tracks, 1, true);
+    } else if (mode == "speed_graph") {
+        setViewerOverlays(window, false, false);
+        session->easyEase();
+        setLayerExpandedState(tracks, 1, true);
+        setGraphVisibleState(graphBtn, tracks, true);
+        if (graph) {
+            graph->setGraphMode(lunar::GraphMode::Speed);
+            graph->setShowReferenceGraph(false);
+        }
+    } else if (mode == "value_graph") {
+        setViewerOverlays(window, false, false);
+        session->easyEase();
+        setLayerExpandedState(tracks, 1, true);
+        setGraphVisibleState(graphBtn, tracks, true);
+        if (graph) {
+            graph->setGraphMode(lunar::GraphMode::Value);
+            graph->setShowReferenceGraph(true);
+        }
+    } else if (mode == "effect_controls") {
+        setGraphVisibleState(graphBtn, tracks, false);
+        setLayerExpandedState(tracks, 1, false);
+        setViewerOverlays(window, false, false);
+        bool hasHue = false;
+        bool hasShadow = false;
+        if (const auto snap = session->snapshot()) {
+            const auto selectedId = session->selectedLayer();
+            for (const auto& candidate : snap->layers) {
+                if (candidate.id != selectedId)
+                    continue;
+                for (const auto& fx : candidate.effects) {
+                    if (fx.match_name == "hue_sat")
+                        hasHue = true;
+                    else if (fx.match_name == "drop_shadow")
+                        hasShadow = true;
+                }
+                break;
+            }
+        }
+        if (!hasHue)
+            applyStudioEffect(*session, "hue_sat");
+        if (!hasShadow)
+            applyStudioEffect(*session, "drop_shadow");
+        if (auto* controls = window.findChild<QDockWidget*>("Effect Controls")) {
+            controls->show();
+            controls->raise();
+        }
+    } else if (mode == "viewer_overlays") {
+        setGraphVisibleState(graphBtn, tracks, false);
+        setLayerExpandedState(tracks, 1, false);
+        if (auto* proj = window.findChild<QDockWidget*>("Project")) {
+            proj->show();
+            proj->raise();
+        }
+        setViewerOverlays(window, true, true);
+    } else if (mode == "docked_resized") {
+        setGraphVisibleState(graphBtn, tracks, false);
+        setViewerOverlays(window, false, false);
+        if (auto* wsAnim = window.findChild<QToolButton*>("ws-preset-animation"))
+            wsAnim->click();
+        if (auto* align = window.findChild<QDockWidget*>("Align")) {
+            align->show();
+            align->raise();
+        }
+        setLayerExpandedState(tracks, 1, true);
+    }
+    window.update();
+}
+
+int runViewportBenchmark(QApplication& app, int durationMs, const QString& screenSpec)
 {
     if (ViewportWidget::isOffscreenPlatform()) {
         qCritical("Native viewport benchmark requires a live native platform (macOS/Windows), not '%s'.",
@@ -31,8 +205,11 @@ int runViewportBenchmark(QApplication& app, int durationMs)
 
     auto window = makeWorkspace();
     window->resize(1600, 1000);
+    const bool quiet = !screenSpec.isEmpty();
+    placeWindowOnScreen(*window, screenSpec, quiet);
     window->show();
-    window->raise();
+    if (!quiet)
+        window->raise();
 
     auto* session = window->findChild<StudioSession*>();
     auto* viewport = window->findChild<ViewportWidget*>();
@@ -207,7 +384,16 @@ int main(int argc, char** argv)
     const QCommandLineOption screenshotDir("screenshot-dir", "Save workspace.png in the given directory and exit.", "dir");
     const QCommandLineOption defaultLayout("default-layout", "Open with the default workspace layout.");
     const QCommandLineOption graphEditor("graph-editor", "Open the Graph Editor in the default workspace.");
-    const QCommandLineOption captureLayout("capture-layout", "Use a fixed 1600 × 1000 workspace for native capture.");
+    const QCommandLineOption captureLayout("capture-layout", "Use a fixed 1600 \u00d7 1000 workspace for native capture.");
+    const QCommandLineOption qaState("qa-state", "Configure workspace into a named QA view state.", "mode");
+    const QCommandLineOption qaCommandFile(
+        "qa-command-file",
+        "Poll a command file to switch QA states inside a single window without reopening.",
+        "path");
+    const QCommandLineOption screenOption(
+        "screen",
+        "Target monitor for the window (primary, secondary, or screen index).",
+        "spec");
     const QCommandLineOption viewportBenchmark(
         {"viewport-smoke", "viewport-benchmark"},
         "Present changing frames on the native GPU viewport over >=2s, log metrics, and exit.");
@@ -221,10 +407,14 @@ int main(int argc, char** argv)
     parser.addOption(defaultLayout);
     parser.addOption(graphEditor);
     parser.addOption(captureLayout);
+    parser.addOption(qaState);
+    parser.addOption(qaCommandFile);
+    parser.addOption(screenOption);
     parser.addOption(viewportBenchmark);
     parser.addOption(durationOption);
     parser.process(app);
 
+    const QString screenSpec = parser.value(screenOption);
     const bool wantScreenshot = parser.isSet(screenshot) || parser.isSet(screenshotDir);
     const bool wantBenchmark = parser.isSet(viewportBenchmark);
     if (parser.isSet(screenshot) && parser.isSet(screenshotDir)) {
@@ -243,7 +433,7 @@ int main(int argc, char** argv)
             qCritical("Invalid --duration-ms value: %s", qPrintable(parser.value(durationOption)));
             return 2;
         }
-        return runViewportBenchmark(app, std::max(2000, parsedMs));
+        return runViewportBenchmark(app, std::max(2000, parsedMs), screenSpec);
     }
 
     auto window = makeWorkspace();
@@ -254,20 +444,70 @@ int main(int argc, char** argv)
         if (auto* toggle = window->findChild<QToolButton*>("timeline-graph-toggle"))
             toggle->click();
     }
+    const QString qaMode = parser.value(qaState);
+    const QString qaCmdPath = parser.value(qaCommandFile);
+    const bool quietShow = !screenSpec.isEmpty() || !qaCmdPath.isEmpty();
+    placeWindowOnScreen(*window, screenSpec, quietShow);
+
     if (!wantScreenshot) {
         const bool restoreLayout = !parser.isSet(defaultLayout) && !parser.isSet(graphEditor)
-            && !parser.isSet(captureLayout);
+            && !parser.isSet(captureLayout) && qaMode.isEmpty() && qaCmdPath.isEmpty();
         QSettings settings;
         const auto layout = restoreLayout ? settings.value("workspace/layout").toByteArray() : QByteArray{};
         window->show();
-        if (!layout.isEmpty())
+        if (!qaMode.isEmpty())
+            QTimer::singleShot(120, window.get(), [main = window.get(), qaMode] { applyQaState(*main, qaMode); });
+        else if (!layout.isEmpty())
             QTimer::singleShot(0, window.get(), [main = window.get(), layout] { main->restoreState(layout); });
+
+        QTimer qaPollTimer;
+        int lastSeq = 0;
+        if (!qaCmdPath.isEmpty()) {
+            const QString ackPath = qaCmdPath + ".ack";
+            qaPollTimer.setInterval(40);
+            QObject::connect(&qaPollTimer, &QTimer::timeout, window.get(),
+                             [main = window.get(), &app, qaCmdPath, ackPath, &lastSeq] {
+                QFile f(qaCmdPath);
+                if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+                    return;
+                const QString line = QTextStream(&f).readAll().trimmed();
+                if (line.isEmpty())
+                    return;
+                const QStringList parts = line.split(' ', Qt::SkipEmptyParts);
+                if (parts.size() < 2)
+                    return;
+                bool ok = false;
+                const int seq = parts[0].toInt(&ok);
+                if (!ok || seq <= lastSeq)
+                    return;
+                lastSeq = seq;
+                const QString cmd = parts[1];
+                if (cmd == "quit") {
+                    QFile ack(ackPath);
+                    if (ack.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate))
+                        QTextStream(&ack) << seq << " quit\n";
+                    app.quit();
+                    return;
+                }
+                if (cmd == "state" && parts.size() >= 3)
+                    applyQaState(*main, parts[2]);
+                QTimer::singleShot(160, main, [ackPath, seq] {
+                    QFile ack(ackPath);
+                    if (ack.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate))
+                        QTextStream(&ack) << seq << " ready\n";
+                });
+            });
+            qaPollTimer.start();
+        }
+
         const int result = app.exec();
         if (restoreLayout)
             settings.setValue("workspace/layout", window->saveState());
         return result;
     }
     window->show();
+    if (!qaMode.isEmpty())
+        applyQaState(*window, qaMode);
 
     const QString path = parser.isSet(screenshot)
         ? parser.value(screenshot) : QDir(parser.value(screenshotDir)).filePath("workspace.png");

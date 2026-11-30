@@ -1,5 +1,7 @@
 #include "session.hpp"
 
+#include "lunar/core/evaluator.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -355,8 +357,13 @@ ProjectState penumbra()
 
 class ChangeComposition final : public ICommand {
 public:
-    ChangeComposition(CompState before, CompState after, std::optional<CompState> added)
-        : before_(std::move(before)), after_(std::move(after)), added_(std::move(added)) {}
+    ChangeComposition(CompState before, CompState after, std::optional<CompState> added,
+                      std::optional<Asset> addedAsset = {})
+        : before_(std::move(before)),
+          after_(std::move(after)),
+          added_(std::move(added)),
+          addedAsset_(std::move(addedAsset))
+    {}
 
     void apply(ProjectState& project) override
     {
@@ -366,6 +373,8 @@ public:
         replace(project, after_);
         if (added)
             project.comps.push_back(std::move(*added));
+        if (addedAsset_)
+            project.assets.push_back(*addedAsset_);
     }
 
     void revert(ProjectState& project) override
@@ -373,6 +382,8 @@ public:
         replace(project, before_);
         if (added_)
             std::erase_if(project.comps, [this](const CompState& comp) { return comp.id == added_->id; });
+        if (addedAsset_)
+            std::erase_if(project.assets, [this](const Asset& asset) { return asset.id == addedAsset_->id; });
     }
 
     bool try_merge(const ICommand&) noexcept override { return false; }
@@ -381,12 +392,28 @@ private:
     static void replace(ProjectState& project, CompState replacement)
     {
         auto comp = std::ranges::find(project.comps, replacement.id, &CompState::id);
-        *comp = std::move(replacement);
+        if (comp != project.comps.end())
+            *comp = std::move(replacement);
     }
 
     CompState before_;
     CompState after_;
     std::optional<CompState> added_;
+    std::optional<Asset> addedAsset_;
+};
+
+class AddComposition final : public ICommand {
+public:
+    explicit AddComposition(CompState comp) : comp_(std::move(comp)) {}
+    void apply(ProjectState& project) override { project.comps.push_back(comp_); }
+    void revert(ProjectState& project) override
+    {
+        std::erase_if(project.comps, [this](const CompState& c) { return c.id == comp_.id; });
+    }
+    bool try_merge(const ICommand&) noexcept override { return false; }
+
+private:
+    CompState comp_;
 };
 
 auto findLayer(CompState& comp, EntityId id)
@@ -394,8 +421,8 @@ auto findLayer(CompState& comp, EntityId id)
     return std::ranges::find(comp.layers, id, &LayerState::id);
 }
 
-template <typename Visitor>
-void visitProperties(LayerState& layer, Visitor visit)
+template <typename Layer, typename Visitor>
+void visitProperties(Layer& layer, Visitor visit)
 {
     auto& t = layer.transform;
     for (auto* prop : {&layer.opacity, &t.anchor_point, &t.position, &t.scale, &t.orientation,
@@ -412,6 +439,20 @@ void visitProperties(LayerState& layer, Visitor visit)
             visit(prop);
 }
 
+LayerState cloneLayerFreshIds(const LayerState& source)
+{
+    LayerState copy = source;
+    copy.id = next_entity_id();
+    visitProperties(copy, [](AnimatedProperty& prop) { prop.id = next_entity_id(); });
+    for (auto& mask : copy.masks)
+        mask.id = next_entity_id();
+    for (auto& effect : copy.effects)
+        effect.id = next_entity_id();
+    for (auto& modifier : copy.modifiers)
+        modifier.id = next_entity_id();
+    return copy;
+}
+
 } // namespace
 
 StudioSession::StudioSession(QObject* parent) : QObject(parent), document_(penumbra())
@@ -420,6 +461,8 @@ StudioSession::StudioSession(QObject* parent) : QObject(parent), document_(penum
     (void)document_.set_active_comp(comp.id);
     publishProjectSnapshot();
     selectedLayer_ = comp.layers[1].id;
+    selectedLayers_ = {selectedLayer_};
+    selectedProperty_ = comp.layers[1].opacity.id;
     playhead_ = ticks_from_frame(68, comp.frame_rate);
     timer_.setInterval(8);
     timer_.setTimerType(Qt::PreciseTimer);
@@ -429,6 +472,11 @@ StudioSession::StudioSession(QObject* parent) : QObject(parent), document_(penum
 StudioSession::ProjectSnapshotPtr StudioSession::projectSnapshot() const
 {
     return std::atomic_load(&projectSnapshot_);
+}
+
+bool StudioSession::isLayerSelected(EntityId id) const
+{
+    return std::ranges::find(selectedLayers_, id) != selectedLayers_.end();
 }
 
 void StudioSession::publishProjectSnapshot()
@@ -445,16 +493,74 @@ void StudioSession::openComposition(EntityId id)
         togglePlayback();
     playhead_ = 0;
     selectedLayer_ = {};
+    selectedLayers_.clear();
+    selectedProperty_ = {};
     publish();
     emit timeChanged();
+    emit propertySelectionChanged();
 }
 
 void StudioSession::selectLayer(EntityId id)
 {
-    if (id == selectedLayer_)
+    const bool samePrimary = (id == selectedLayer_);
+    const bool sameMulti = (id == kInvalidEntityId ? selectedLayers_.empty()
+                                                   : (selectedLayers_.size() == 1 && selectedLayers_.front() == id));
+    if (samePrimary && sameMulti)
         return;
     selectedLayer_ = id;
+    selectedLayers_.clear();
+    if (id != kInvalidEntityId)
+        selectedLayers_.push_back(id);
+    selectedProperty_ = kInvalidEntityId;
     emit selectionChanged();
+    emit propertySelectionChanged();
+}
+
+void StudioSession::selectLayers(std::vector<EntityId> ids, EntityId primary)
+{
+    std::vector<EntityId> clean;
+    for (EntityId id : ids) {
+        if (id != kInvalidEntityId && std::ranges::find(clean, id) == clean.end())
+            clean.push_back(id);
+    }
+    if (primary == kInvalidEntityId && !clean.empty())
+        primary = clean.back();
+    if (selectedLayers_ == clean && selectedLayer_ == primary)
+        return;
+    selectedLayers_ = std::move(clean);
+    selectedLayer_ = primary;
+    emit selectionChanged();
+}
+
+void StudioSession::toggleLayerSelection(EntityId id)
+{
+    if (id == kInvalidEntityId)
+        return;
+    const auto it = std::ranges::find(selectedLayers_, id);
+    if (it != selectedLayers_.end()) {
+        selectedLayers_.erase(it);
+        if (selectedLayer_ == id)
+            selectedLayer_ = selectedLayers_.empty() ? kInvalidEntityId : selectedLayers_.back();
+    } else {
+        selectedLayers_.push_back(id);
+        selectedLayer_ = id;
+    }
+    emit selectionChanged();
+}
+
+void StudioSession::selectProperty(EntityId layerId, EntityId propertyId)
+{
+    const bool layerChanged = (layerId != kInvalidEntityId && layerId != selectedLayer_);
+    if (layerChanged) {
+        selectedLayer_ = layerId;
+        selectedLayers_ = {layerId};
+    }
+    const bool propChanged = (propertyId != selectedProperty_);
+    selectedProperty_ = propertyId;
+    if (layerChanged)
+        emit selectionChanged();
+    if (propChanged || layerChanged)
+        emit propertySelectionChanged();
 }
 
 void StudioSession::seek(TimeTicks time)
@@ -483,6 +589,64 @@ void StudioSession::seekExact(TimeTicks time)
     emit timeChanged();
 }
 
+void StudioSession::stepFrames(std::int64_t deltaFrames)
+{
+    const auto comp = snapshot();
+    if (!comp)
+        return;
+    const auto cur = frame_from_ticks(playhead_, comp->frame_rate);
+    const auto maxFrame = std::max<std::int64_t>(0, frame_from_ticks(comp->duration, comp->frame_rate) - 1);
+    const auto nextFrame = std::clamp<std::int64_t>(cur + deltaFrames, 0, maxFrame);
+    seekExact(ticks_from_frame(nextFrame, comp->frame_rate));
+}
+
+void StudioSession::jumpToWorkAreaEdge(bool end)
+{
+    const auto comp = snapshot();
+    if (!comp)
+        return;
+    if (!end) {
+        seek(comp->work_area_start);
+    } else {
+        const auto last = std::max<std::int64_t>(0, frame_from_ticks(comp->work_area_end, comp->frame_rate) - 1);
+        seekExact(ticks_from_frame(last, comp->frame_rate));
+    }
+}
+
+void StudioSession::jumpToKeyframe(bool next)
+{
+    const auto comp = snapshot();
+    if (!comp)
+        return;
+    std::vector<TimeTicks> times;
+    const auto collect = [&](const LayerState& layer) {
+        visitProperties(layer, [&](const AnimatedProperty& prop) {
+            for (const auto& k : prop.keyframes)
+                times.push_back(k.time);
+        });
+    };
+    const auto sel = std::ranges::find(comp->layers, selectedLayer_, &LayerState::id);
+    if (sel != comp->layers.end()) {
+        collect(*sel);
+    } else {
+        for (const auto& layer : comp->layers)
+            collect(layer);
+    }
+    std::ranges::sort(times);
+    times.erase(std::unique(times.begin(), times.end()), times.end());
+    if (times.empty())
+        return;
+    if (next) {
+        const auto it = std::ranges::upper_bound(times, playhead_);
+        if (it != times.end())
+            seekExact(*it);
+    } else {
+        const auto it = std::ranges::lower_bound(times, playhead_);
+        if (it != times.begin())
+            seekExact(*std::prev(it));
+    }
+}
+
 void StudioSession::toggleReveal(Reveal reveal)
 {
     reveal_ = reveal == reveal_ ? Reveal::None : reveal;
@@ -506,6 +670,30 @@ void StudioSession::togglePlayback()
     emit playbackChanged();
 }
 
+void StudioSession::setLoopPlayback(bool loop)
+{
+    if (loopPlayback_ == loop)
+        return;
+    loopPlayback_ = loop;
+    emit playbackChanged();
+}
+
+void StudioSession::setActiveTool(Tool tool)
+{
+    if (activeTool_ == tool)
+        return;
+    activeTool_ = tool;
+    emit toolChanged();
+}
+
+void StudioSession::setSnapping(bool enabled)
+{
+    if (snapping_ == enabled)
+        return;
+    snapping_ = enabled;
+    emit snappingChanged();
+}
+
 void StudioSession::advance()
 {
     const auto comp = snapshot();
@@ -517,6 +705,12 @@ void StudioSession::advance()
     const auto elapsed = clock_.elapsed();
     const auto ticks = elapsed / 1000 * kTicksPerSecond + elapsed % 1000 * kTicksPerSecond / 1000;
     const auto offset = std::max<TimeTicks>(0, playbackOrigin_ - comp->work_area_start);
+    if (!loopPlayback_ && offset + ticks >= length) {
+        const auto last = std::max<std::int64_t>(0, frame_from_ticks(comp->work_area_end, comp->frame_rate) - 1);
+        seekExact(ticks_from_frame(last, comp->frame_rate));
+        togglePlayback();
+        return;
+    }
     const auto frame = frame_from_ticks(comp->work_area_start + (offset + ticks) % length, comp->frame_rate);
     auto next = ticks_from_frame(frame, comp->frame_rate);
     if (next >= comp->work_area_end)
@@ -565,21 +759,218 @@ void StudioSession::toggleLayerSwitch(int column)
     replaceComposition(std::move(comp));
 }
 
+void StudioSession::toggleLayerSolo(EntityId id)
+{
+    auto comp = *snapshot();
+    auto layer = findLayer(comp, id);
+    if (layer == comp.layers.end() || layer->locked)
+        return;
+    layer->solo = !layer->solo;
+    replaceComposition(std::move(comp));
+}
+
+void StudioSession::toggleLayerLock(EntityId id)
+{
+    auto comp = *snapshot();
+    auto layer = findLayer(comp, id);
+    if (layer == comp.layers.end())
+        return;
+    layer->locked = !layer->locked;
+    replaceComposition(std::move(comp));
+}
+
 void StudioSession::easyEase()
+{
+    applyEaseToSelected(EaseKind::EasyEase);
+}
+
+void StudioSession::applyEaseToSelected(EaseKind kind)
 {
     auto comp = *snapshot();
     auto layer = findLayer(comp, selectedLayer_);
     if (layer == comp.layers.end() || layer->locked)
         return;
-    visitProperties(*layer, [this](AnimatedProperty& property) {
+    visitProperties(*layer, [this, kind](AnimatedProperty& property) {
         auto key = std::ranges::find(property.keyframes, playhead_, &Keyframe::time);
-        if (key != property.keyframes.end()) {
+        if (key == property.keyframes.end())
+            return;
+        switch (kind) {
+        case EaseKind::EasyEase:
             key->in_interp = key->out_interp = InterpMode::Bezier;
             key->in_tangent = key->out_tangent = {};
             key->roving = false;
+            break;
+        case EaseKind::EasyEaseIn:
+            key->in_interp = InterpMode::Bezier;
+            key->in_tangent = {1.0 / 3.0, 0.0};
+            key->roving = false;
+            break;
+        case EaseKind::EasyEaseOut:
+            key->out_interp = InterpMode::Bezier;
+            key->out_tangent = {1.0 / 3.0, 0.0};
+            key->roving = false;
+            break;
+        case EaseKind::Linear:
+            key->in_interp = key->out_interp = InterpMode::Linear;
+            key->in_tangent = key->out_tangent = {};
+            key->roving = false;
+            break;
+        case EaseKind::Hold:
+            key->out_interp = InterpMode::Hold;
+            key->roving = false;
+            break;
+        case EaseKind::AutoBezier:
+            key->in_interp = key->out_interp = InterpMode::Bezier;
+            key->in_tangent = {1.0 / 3.0, 0.0};
+            key->out_tangent = {1.0 / 3.0, 0.0};
+            key->roving = false;
+            break;
         }
     });
     replaceComposition(std::move(comp));
+}
+
+void StudioSession::duplicateLayer()
+{
+    auto comp = *snapshot();
+    auto layer = findLayer(comp, selectedLayer_);
+    if (layer == comp.layers.end())
+        return;
+    LayerState dup = cloneLayerFreshIds(*layer);
+    dup.name = layer->name + " 2";
+    const EntityId dupId = dup.id;
+    comp.layers.insert(layer, std::move(dup));
+    replaceComposition(std::move(comp));
+    selectLayer(dupId);
+}
+
+void StudioSession::deleteSelectedLayers()
+{
+    auto comp = *snapshot();
+    if (selectedLayers_.empty())
+        return;
+    std::erase_if(comp.layers, [this](const LayerState& layer) {
+        return !layer.locked && isLayerSelected(layer.id);
+    });
+    replaceComposition(std::move(comp));
+}
+
+void StudioSession::reorderLayer(int fromRow, int toRow)
+{
+    auto comp = *snapshot();
+    const int count = static_cast<int>(comp.layers.size());
+    if (fromRow < 0 || fromRow >= count || toRow < 0 || toRow >= count || fromRow == toRow)
+        return;
+    LayerState moved = std::move(comp.layers[static_cast<std::size_t>(fromRow)]);
+    comp.layers.erase(comp.layers.begin() + fromRow);
+    comp.layers.insert(comp.layers.begin() + toRow, std::move(moved));
+    replaceComposition(std::move(comp));
+}
+
+void StudioSession::addLayer(LayerKind kind)
+{
+    auto comp = *snapshot();
+    LayerState layer;
+    layer.kind = kind;
+    layer.in_point = 0;
+    layer.out_point = comp.duration;
+    layer.transform.anchor_point.base_value = glm::dvec3{comp.width * 0.5, comp.height * 0.5, 0.0};
+    layer.transform.position.base_value = glm::dvec3{comp.width * 0.5, comp.height * 0.5, 0.0};
+    std::optional<Asset> newAsset;
+    const auto count = comp.layers.size() + 1;
+    switch (kind) {
+    case LayerKind::Solid: {
+        layer.name = "Solid " + std::to_string(count);
+        Asset solid;
+        solid.name = layer.name;
+        solid.kind = AssetKind::Solid;
+        solid.width = comp.width;
+        solid.height = comp.height;
+        solid.color = {0.16, 0.22, 0.30, 1.0};
+        layer.source_id = solid.id;
+        newAsset = std::move(solid);
+        break;
+    }
+    case LayerKind::Adjustment:
+        layer.name = "Adjustment Layer " + std::to_string(count);
+        layer.effects_enabled = true;
+        break;
+    case LayerKind::Null:
+        layer.name = "Null " + std::to_string(count);
+        break;
+    case LayerKind::Camera3D:
+        layer.name = "Camera " + std::to_string(count);
+        layer.three_d = true;
+        break;
+    case LayerKind::Shape:
+        layer.name = "Shape Layer " + std::to_string(count);
+        break;
+    case LayerKind::Text:
+        layer.name = "Text Layer " + std::to_string(count);
+        break;
+    default:
+        layer.name = "Layer " + std::to_string(count);
+        break;
+    }
+    const EntityId newId = layer.id;
+    comp.layers.insert(comp.layers.begin(), std::move(layer));
+    const auto previous = snapshot();
+    execute(std::make_unique<ChangeComposition>(*previous, std::move(comp), std::nullopt, std::move(newAsset)));
+    selectLayer(newId);
+}
+
+void StudioSession::createNewComposition()
+{
+    const auto active = snapshot();
+    CompState comp;
+    comp.name = "Comp " + std::to_string(document_.project().comps.size() + 1);
+    comp.width = active ? active->width : 1920;
+    comp.height = active ? active->height : 1080;
+    comp.frame_rate = active ? active->frame_rate : RationalFps{24, 1};
+    comp.duration = active ? active->duration : 8 * kTicksPerSecond;
+    comp.work_area_end = comp.duration;
+    comp.background_color = {0.0, 0.0, 0.0, 1.0};
+    const EntityId id = comp.id;
+    execute(std::make_unique<AddComposition>(std::move(comp)));
+    openComposition(id);
+}
+
+void StudioSession::alignSelectedLayers(AlignOp op)
+{
+    auto comp = *snapshot();
+    if (selectedLayers_.empty())
+        return;
+    bool changed = false;
+    for (EntityId id : selectedLayers_) {
+        auto it = findLayer(comp, id);
+        if (it == comp.layers.end() || it->locked)
+            continue;
+        const auto cur = std::get<glm::dvec3>(evaluate_property_value_only(it->transform.position, playhead_));
+        glm::dvec3 target = cur;
+        switch (op) {
+        case AlignOp::Left:    target.x = 0.0; break;
+        case AlignOp::CenterH: target.x = comp.width * 0.5; break;
+        case AlignOp::Right:   target.x = static_cast<double>(comp.width); break;
+        case AlignOp::Top:     target.y = 0.0; break;
+        case AlignOp::CenterV: target.y = comp.height * 0.5; break;
+        case AlignOp::Bottom:  target.y = static_cast<double>(comp.height); break;
+        }
+        if (target == cur)
+            continue;
+        changed = true;
+        auto& prop = it->transform.position;
+        if (prop.keyframes.empty()) {
+            prop.base_value = target;
+        } else {
+            auto key = std::ranges::lower_bound(prop.keyframes, playhead_, {}, &Keyframe::time);
+            if (key != prop.keyframes.end() && key->time == playhead_)
+                key->value = target;
+            else
+                prop.keyframes.insert(key, Keyframe{playhead_, target});
+        }
+    }
+    if (changed)
+        replaceComposition(std::move(comp));
 }
 
 void StudioSession::splitLayer()
@@ -589,16 +980,7 @@ void StudioSession::splitLayer()
     if (layer == comp.layers.end() || layer->locked || playhead_ <= layer->in_point || playhead_ >= layer->out_point)
         return;
 
-    LayerState later = *layer;
-    later.id = next_entity_id();
-    visitProperties(later, [](AnimatedProperty& prop) { prop.id = next_entity_id(); });
-    for (auto& mask : later.masks)
-        mask.id = next_entity_id();
-    for (auto& effect : later.effects)
-        effect.id = next_entity_id();
-    for (auto& modifier : later.modifiers)
-        modifier.id = next_entity_id();
-
+    LayerState later = cloneLayerFreshIds(*layer);
     later.in_point = playhead_;
     layer->out_point = playhead_;
     const auto laterId = later.id;
@@ -676,8 +1058,16 @@ void StudioSession::publish()
         comp = snapshot();
     }
     publishProjectSnapshot();
-    if (std::ranges::find(comp->layers, selectedLayer_, &LayerState::id) == comp->layers.end())
-        selectLayer(comp->layers.empty() ? kInvalidEntityId : comp->layers.front().id);
+    std::erase_if(selectedLayers_, [&comp](EntityId id) {
+        return std::ranges::find(comp->layers, id, &LayerState::id) == comp->layers.end();
+    });
+    if (std::ranges::find(comp->layers, selectedLayer_, &LayerState::id) == comp->layers.end()) {
+        const EntityId fallback = !selectedLayers_.empty() ? selectedLayers_.back()
+            : comp->layers.empty() ? kInvalidEntityId : comp->layers.front().id;
+        selectLayer(fallback);
+    } else if (selectedLayers_.empty() && selectedLayer_ != kInvalidEntityId) {
+        selectedLayers_.push_back(selectedLayer_);
+    }
     seek(playhead_);
     emit sceneChanged();
 }

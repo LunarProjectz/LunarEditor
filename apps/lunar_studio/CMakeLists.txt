@@ -1,7 +1,13 @@
 add_library(lunar_studio_workspace OBJECT
+    ui/theme.cpp
+    ui/icons.cpp
     workspace/workspace.cpp
     workspace/session.cpp
+    workspace/effect_controls.cpp
+    workspace/project_panel.cpp
+    workspace/right_panels.cpp
     widgets/preview.cpp
+    widgets/timeline_widget.hpp
     widgets/timeline.cpp
     widgets/timeline_panel.cpp
     widgets/graph_editor.cpp
