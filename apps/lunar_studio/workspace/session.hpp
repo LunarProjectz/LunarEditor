@@ -6,17 +6,23 @@
 #include <QObject>
 #include <QTimer>
 
+#include <memory>
+
 class StudioSession final : public QObject {
     Q_OBJECT
 
 public:
+    using ProjectSnapshotPtr = std::shared_ptr<const lunar::ProjectState>;
+
     enum class Reveal { None, Position, Scale, Rotation, Opacity, Anchor, Animated, Modified, Masks, Effects };
 
     explicit StudioSession(QObject* parent = nullptr);
 
-    // UI-thread session state. The document's snapshot can also be pulled by a render thread.
+    // UI-thread session state. Both comp and project asset snapshots are immutable
+    // and safe to consume on the viewport render worker thread.
     [[nodiscard]] const lunar::ProjectDocument& document() const { return document_; }
     [[nodiscard]] lunar::SceneSnapshotPtr snapshot() const { return document_.snapshot(); }
+    [[nodiscard]] ProjectSnapshotPtr projectSnapshot() const;
     [[nodiscard]] lunar::EntityId selectedLayer() const { return selectedLayer_; }
     [[nodiscard]] lunar::TimeTicks playhead() const { return playhead_; }
     [[nodiscard]] Reveal reveal() const { return reveal_; }
@@ -45,10 +51,12 @@ signals:
 
 private:
     void publish();
+    void publishProjectSnapshot();
     void replaceComposition(lunar::CompState comp, std::optional<lunar::CompState> added = {});
     void advance();
 
     lunar::ProjectDocument document_;
+    ProjectSnapshotPtr projectSnapshot_;
     lunar::EntityId selectedLayer_{};
     lunar::TimeTicks playhead_{};
     Reveal reveal_{Reveal::None};

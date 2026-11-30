@@ -1,249 +1,253 @@
+#include "viewport.hpp"
 #include "widgets.hpp"
 #include "../workspace/session.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QImage>
+#include <QHBoxLayout>
 #include <QLabel>
-#include <QPainter>
+#include <QSignalBlocker>
+#include <QToolButton>
 #include <QVBoxLayout>
+#include <QWidget>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace {
 
-enum Artwork : unsigned { Sky = 1, Stars = 2, Disc = 4, Rim = 8, Title = 16 };
-
-QImage drawComposition(unsigned visible)
+QToolButton* makeToolbarButton(const QString& text, const QString& objectName, const QString& accessible,
+                               const QString& tooltip, bool checkable = false)
 {
-    QImage image(1920, 1080, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
-    QPainter painter(&image);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.scale(2, 2);
-    const QPointF moon(480, 246);
-    if (visible & Sky) {
-        QLinearGradient sky(0, 0, 0, 540);
-        sky.setColorAt(0, "#090e15");
-        sky.setColorAt(0.72, "#122832");
-        sky.setColorAt(1, "#0a131a");
-        painter.fillRect(QRect(0, 0, 960, 514), sky);
-        QRadialGradient haze(moon, 330);
-        haze.setColorAt(0.25, QColor(67, 183, 179, 135));
-        haze.setColorAt(0.48, QColor(35, 105, 117, 76));
-        haze.setColorAt(1, QColor(20, 53, 69, 0));
-        painter.fillRect(QRect(0, 0, 960, 514), haze);
-    }
-
-    if (visible & Stars) {
-        painter.setPen(Qt::NoPen);
-        for (int i = 0; i < 230; ++i) {
-            const int x = (i * 389 + i * i * 13) % 950 + 5;
-            const int y = (i * 239 + i * i * 7) % 405 + 5;
-            if (QLineF(QPointF(x, y), moon).length() < 111)
-                continue;
-            painter.setBrush(QColor(178, 221, 224, 50 + (i * 17) % 105));
-            const double radius = i % 13 == 0 ? 1.25 : 0.53;
-            painter.drawEllipse(QPointF(x, y), radius, radius);
-        }
-
-        painter.save();
-        painter.translate(moon);
-        painter.rotate(-22);
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(QColor(133, 205, 210, 100), 1));
-        painter.drawEllipse(QRectF(-275, -53, 550, 106));
-        painter.setPen(QPen(QColor(110, 166, 180, 49), 1, Qt::DashLine));
-        painter.drawEllipse(QRectF(-296, -68, 592, 136));
-        painter.restore();
-    }
-
-    if (visible & Disc) {
-        QLinearGradient surface(408, 158, 533, 334);
-        surface.setColorAt(0, "#19363f");
-        surface.setColorAt(1, "#080d15");
-        painter.setBrush(surface);
-        painter.setPen(QPen(QColor("#649a9e"), 1));
-        painter.drawEllipse(moon, 109, 109);
-    }
-
-    if (visible & Rim) {
-        const QRectF rim(moon.x() - 109, moon.y() - 109, 218, 218);
-        painter.setBrush(Qt::NoBrush);
-        for (int band = 8; band > 0; --band) {
-            painter.setPen(QPen(QColor(119, 242, 225, 15), band * 2.0));
-            painter.drawArc(rim, 42 * 16, 143 * 16);
-        }
-        painter.setPen(QPen(QColor("#c8fff3"), 2));
-        painter.drawArc(rim, 43 * 16, 138 * 16);
-    }
-
-    if (visible & Title) {
-        painter.setPen(QPen(QColor(117, 186, 188, 46), 1));
-        painter.drawLine(96, 392, 864, 392);
-        painter.drawLine(480, 382, 480, 403);
-        QFont title("Avenir Next");
-        title.setPixelSize(43);
-        title.setWeight(QFont::DemiBold);
-        title.setLetterSpacing(QFont::AbsoluteSpacing, 12);
-        painter.setFont(title);
-        painter.setPen(QColor("#dcf2f1"));
-        painter.drawText(QRect(0, 419, 960, 60), Qt::AlignCenter, "PENUMBRA");
-    }
-
-    return image;
+    auto* button = new QToolButton;
+    button->setText(text);
+    button->setObjectName(objectName);
+    button->setAccessibleName(accessible);
+    button->setToolTip(tooltip);
+    button->setCheckable(checkable);
+    button->setAutoRaise(false);
+    return button;
 }
-
-class Preview final : public QWidget {
-public:
-    Preview()
-    {
-        setMinimumSize(290, 190);
-        setFocusPolicy(Qt::StrongFocus);
-        setAccessibleName("Composition preview");
-    }
-
-    void setComposition(const lunar::CompState& comp, unsigned visible)
-    {
-        const QSize size(comp.width, comp.height);
-        if (size == frameSize_ && visible == visibleArtwork_)
-            return;
-        frameSize_ = size;
-        if (visible != visibleArtwork_) {
-            visibleArtwork_ = visible;
-            artwork_ = visible ? drawComposition(visible) : QImage{};
-        }
-        refresh();
-    }
-
-    void setZoom(int percent) { zoom_ = percent; update(); }
-    void setCheckerboard(bool show) { checkerboard_ = show; update(); }
-    void setResolution(int divisor) { divisor_ = divisor; refresh(); }
-    void setChannel(int channel) { channel_ = channel; refresh(); }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter painter(this);
-        painter.fillRect(rect(), QColor("#101217"));
-        const QSize available = size() - QSize(44, 40);
-        const QSize frame = zoom_ == 0 ? frameSize_.scaled(available, Qt::KeepAspectRatio)
-                                       : frameSize_ * (zoom_ / 100.0);
-        const QRect bounds(QPoint((width() - frame.width()) / 2, (height() - frame.height()) / 2), frame);
-        const QRect visible = bounds.intersected(rect());
-        painter.fillRect(visible, QColor("#171a20"));
-        if (checkerboard_) {
-            constexpr int tile = 12;
-            for (int y = visible.top(); y <= visible.bottom(); y += tile) {
-                for (int x = visible.left(); x <= visible.right(); x += tile) {
-                    if (((x - visible.left()) / tile + (y - visible.top()) / tile) % 2 == 0)
-                        painter.fillRect(QRect(x, y, tile, tile).intersected(visible), QColor("#242933"));
-                }
-            }
-        }
-        painter.setRenderHint(QPainter::SmoothPixmapTransform, divisor_ == 1);
-        painter.drawImage(bounds, display_);
-        painter.setPen(QColor("#3b4852"));
-        painter.drawRect(bounds.adjusted(-1, -1, 0, 0));
-    }
-
-private:
-    void refresh()
-    {
-        display_ = visibleArtwork_ ? artwork_.scaled(artwork_.size() / divisor_, Qt::IgnoreAspectRatio,
-                                                 Qt::SmoothTransformation) : QImage{};
-        if (channel_ != 0) {
-            display_ = display_.convertToFormat(QImage::Format_ARGB32);
-            for (int y = 0; y < display_.height(); ++y) {
-                auto* row = reinterpret_cast<QRgb*>(display_.scanLine(y));
-                for (int x = 0; x < display_.width(); ++x) {
-                    const QRgb pixel = row[x];
-                    const int value = channel_ == 1 ? qRed(pixel) : channel_ == 2 ? qGreen(pixel)
-                        : channel_ == 3 ? qBlue(pixel) : qAlpha(pixel);
-                    row[x] = qRgba(value, value, value, channel_ == 4 ? 255 : qAlpha(pixel));
-                }
-            }
-        }
-        update();
-    }
-
-    QImage artwork_;
-    QSize frameSize_;
-    unsigned visibleArtwork_ = 0;
-    QImage display_;
-    int zoom_ = 0;
-    int divisor_ = 1;
-    int channel_ = 0;
-    bool checkerboard_ = true;
-};
 
 } // namespace
 
 QWidget* makePreview(StudioSession& session)
 {
     auto* panel = new QWidget;
+    panel->setObjectName("comp-viewer-panel");
     auto* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    auto* preview = new Preview;
-    layout->addWidget(preview, 1);
+
+    // Hardware / render error banner (only visible on native GPU error; never silently falls back).
+    auto* errorBar = new QWidget;
+    errorBar->setObjectName("viewport-error-banner");
+    errorBar->setVisible(false);
+    errorBar->setStyleSheet(
+        "QWidget#viewport-error-banner { background: #3b1f24; border-bottom: 1px solid #8a3f4a; }"
+        "QLabel { background: transparent; color: #ffd9de; }");
+    auto* errorLayout = new QHBoxLayout(errorBar);
+    errorLayout->setContentsMargins(12, 6, 12, 6);
+    errorLayout->setSpacing(8);
+    auto* errorLabel = new QLabel;
+    errorLabel->setObjectName("viewport-error-text");
+    errorLabel->setWordWrap(true);
+    auto* retryButton = makeToolbarButton(
+        "Retry GPU", "viewport-retry-gpu", "Retry native GPU viewport",
+        "Retry initializing the native GPU swapchain");
+    retryButton->setVisible(false);
+    errorLayout->addWidget(errorLabel, 1);
+    errorLayout->addWidget(retryButton);
+    layout->addWidget(errorBar);
+
+    auto* viewport = new ViewportWidget(session, panel);
+    layout->addWidget(viewport, 1);
 
     auto* controls = new QHBoxLayout;
-    controls->setContentsMargins(12, 7, 12, 7);
-    controls->setSpacing(7);
-    auto* zoom = new QComboBox;
-    zoom->setAccessibleName("Preview zoom");
-    zoom->addItems({"Fit", "25%", "50%", "100%"});
+    controls->setContentsMargins(10, 6, 10, 6);
+    controls->setSpacing(6);
+
+    auto* zoomCombo = new QComboBox;
+    zoomCombo->setObjectName("viewport-zoom-combo");
+    zoomCombo->setAccessibleName("Preview zoom");
+    zoomCombo->addItems({"Fit", "25%", "50%", "100%", "200%", "400%"});
+
+    auto* zoomOut = makeToolbarButton("-", "viewport-zoom-out", "Zoom out", "Zoom out");
+    auto* zoomIn = makeToolbarButton("+", "viewport-zoom-in", "Zoom in", "Zoom in");
+    auto* resetView = makeToolbarButton("Reset", "viewport-reset-view", "Reset view", "Fit and center viewport");
+    auto* panToggle = makeToolbarButton(
+        "Pan", "viewport-pan-toggle", "Pan tool",
+        "Drag viewport to pan (also middle-drag or Alt+drag)", true);
+
+    auto* zoomReadout = new QLabel;
+    zoomReadout->setObjectName("viewport-zoom-readout");
+    zoomReadout->setProperty("role", "accent");
+    zoomReadout->setMinimumWidth(68);
+
     auto* resolution = new QComboBox;
+    resolution->setObjectName("viewport-resolution-combo");
     resolution->setAccessibleName("Preview resolution");
-    resolution->addItems({"Full", "Half", "Quarter"});
-    auto* channel = new QComboBox;
-    channel->setAccessibleName("Preview channel");
-    channel->addItems({"RGB", "Red", "Green", "Blue", "Alpha"});
+    resolution->addItems({"Full", "Half", "Quarter", "Auto"});
+
+    auto* channelR = makeToolbarButton("R", "channel-r", "Red channel", "Toggle red channel", true);
+    auto* channelG = makeToolbarButton("G", "channel-g", "Green channel", "Toggle green channel", true);
+    auto* channelB = makeToolbarButton("B", "channel-b", "Blue channel", "Toggle blue channel", true);
+    auto* channelA = makeToolbarButton("A", "channel-a", "Alpha channel", "Toggle alpha channel", true);
+    channelR->setProperty("channel", "r");
+    channelG->setProperty("channel", "g");
+    channelB->setProperty("channel", "b");
+    channelA->setProperty("channel", "a");
+    channelR->setChecked(true);
+    channelG->setChecked(true);
+    channelB->setChecked(true);
+    channelA->setChecked(true);
+
     auto* transparency = new QCheckBox("Transparency");
+    transparency->setObjectName("viewport-checkerboard");
     transparency->setChecked(true);
-    controls->addWidget(zoom);
+
+    auto* frameHud = new QLabel(viewport->isNativeMode() ? "-- ms" : "Offscreen");
+    frameHud->setObjectName("viewport-frame-ms");
+    frameHud->setProperty("role", "accent");
+
+    auto* metrics = new QLabel;
+    metrics->setObjectName("viewport-metrics");
+    metrics->setProperty("role", "muted");
+
+    controls->addWidget(zoomCombo);
+    controls->addWidget(zoomOut);
+    controls->addWidget(zoomIn);
+    controls->addWidget(resetView);
+    controls->addWidget(panToggle);
+    controls->addWidget(zoomReadout);
     controls->addWidget(resolution);
-    controls->addWidget(channel);
+    controls->addWidget(channelR);
+    controls->addWidget(channelG);
+    controls->addWidget(channelB);
+    controls->addWidget(channelA);
     controls->addWidget(transparency);
-    controls->addStretch();
-    auto* dimensions = new QLabel;
-    controls->addWidget(dimensions);
-    const auto demoId = session.snapshot()->id;
-    const auto refresh = [&session, preview, dimensions, demoId] {
-        const auto comp = session.snapshot();
-        dimensions->setText(QString("%1 × %2   /   %3 fps")
-                                .arg(comp->width).arg(comp->height).arg(comp->frame_rate.value()));
-        preview->setAccessibleName(QString::fromStdString(comp->name) + " composition preview");
-        unsigned visible = 0;
-        if (comp->id == demoId) {
-            // The original procedural illustration follows layer visibility and trims.
-            constexpr std::array artwork{std::pair{"Deep Sky", Sky}, std::pair{"Star Field", Stars},
-                std::pair{"Lunar Disc", Disc}, std::pair{"Eclipse Rim", Rim}, std::pair{"Title", Title}};
-            const auto time = session.playhead();
-            for (const auto& layer : comp->layers) {
-                if (!layer.enabled || time < layer.in_point || time >= layer.out_point)
-                    continue;
-                const auto item = std::ranges::find_if(artwork, [&layer](auto entry) { return layer.name == entry.first; });
-                if (item != artwork.end())
-                    visible |= item->second;
-            }
-        }
-        preview->setComposition(*comp, visible);
-    };
-    QObject::connect(&session, &StudioSession::sceneChanged, panel, refresh);
-    QObject::connect(&session, &StudioSession::timeChanged, panel, refresh);
-    refresh();
+    controls->addStretch(1);
+    controls->addWidget(frameHud);
+    controls->addWidget(metrics);
     layout->addLayout(controls);
 
-    QObject::connect(zoom, &QComboBox::currentIndexChanged, preview, [preview](int index) {
-        constexpr int levels[] = {0, 25, 50, 100};
-        preview->setZoom(levels[index]);
+    static constexpr std::array<double, 6> kZoomPresets{0.0, 0.25, 0.5, 1.0, 2.0, 4.0};
+
+    const auto syncViewControls = [viewport, &session, zoomCombo, panToggle, zoomReadout, resolution,
+                                   channelR, channelG, channelB, channelA, transparency, metrics] {
+        const auto view = viewport->view();
+        const double effective = viewport->effectiveZoom();
+        const int percent = std::max(1, qRound(effective * 100.0));
+        zoomReadout->setText(view.zoom <= 0.0
+                                 ? QString("Fit · %1%").arg(percent)
+                                 : QString("%1%").arg(percent));
+
+        {
+            const QSignalBlocker blocker(zoomCombo);
+            int matched = -1;
+            for (int i = 0; i < static_cast<int>(kZoomPresets.size()); ++i) {
+                if (std::abs(view.zoom - kZoomPresets[static_cast<std::size_t>(i)]) < 1.0e-4) {
+                    matched = i;
+                    break;
+                }
+            }
+            if (matched >= 0) {
+                zoomCombo->setCurrentIndex(matched);
+            }
+        }
+        {
+            const QSignalBlocker blocker(panToggle);
+            panToggle->setChecked(viewport->panToolActive());
+        }
+        {
+            const QSignalBlocker blocker(resolution);
+            const int resIdx = viewport->resolutionDivisor() == 4U ? 2
+                : viewport->resolutionDivisor() == 2U ? 1 : viewport->resolutionDivisor() == 0U ? 3 : 0;
+            resolution->setCurrentIndex(resIdx);
+        }
+        {
+            const QSignalBlocker bR(channelR), bG(channelG), bB(channelB), bA(channelA);
+            channelR->setChecked((view.channels & ViewportWidget::kChannelRed) != 0U);
+            channelG->setChecked((view.channels & ViewportWidget::kChannelGreen) != 0U);
+            channelB->setChecked((view.channels & ViewportWidget::kChannelBlue) != 0U);
+            channelA->setChecked((view.channels & ViewportWidget::kChannelAlpha) != 0U);
+        }
+        {
+            const QSignalBlocker blocker(transparency);
+            transparency->setChecked(view.checkerboard);
+        }
+
+        if (const auto comp = session.snapshot()) {
+            const auto extent = viewport->surfaceExtent();
+            const double dpr = view.device_pixel_ratio > 0.0 ? view.device_pixel_ratio : viewport->devicePixelRatioF();
+            QString text = QString("%1 × %2  /  %3 fps  ·  %4×")
+                               .arg(comp->width)
+                               .arg(comp->height)
+                               .arg(comp->frame_rate.value())
+                               .arg(dpr, 0, 'f', 1);
+            if (extent.width > 0U && extent.height > 0U) {
+                text += QString(" (%1×%2)").arg(extent.width).arg(extent.height);
+            }
+            metrics->setText(text);
+        }
+    };
+
+    QObject::connect(zoomCombo, &QComboBox::currentIndexChanged, viewport, [viewport](int index) {
+        if (index >= 0 && index < static_cast<int>(kZoomPresets.size())) {
+            viewport->setZoom(kZoomPresets[static_cast<std::size_t>(index)]);
+        }
     });
-    QObject::connect(resolution, &QComboBox::currentIndexChanged, preview,
-                     [preview](int index) { preview->setResolution(1 << index); });
-    QObject::connect(channel, &QComboBox::currentIndexChanged, preview, &Preview::setChannel);
-    QObject::connect(transparency, &QCheckBox::toggled, preview, &Preview::setCheckerboard);
+    QObject::connect(zoomOut, &QToolButton::clicked, viewport, [viewport] { viewport->zoomBy(1.0 / 1.25); });
+    QObject::connect(zoomIn, &QToolButton::clicked, viewport, [viewport] { viewport->zoomBy(1.25); });
+    QObject::connect(resetView, &QToolButton::clicked, viewport, &ViewportWidget::resetView);
+    QObject::connect(panToggle, &QToolButton::toggled, viewport, &ViewportWidget::setPanToolActive);
+    QObject::connect(resolution, &QComboBox::currentIndexChanged, viewport, [viewport](int index) {
+        viewport->setResolutionDivisor(index == 3 ? 0U : 1U << std::clamp(index, 0, 2));
+    });
+    QObject::connect(channelR, &QToolButton::toggled, viewport, [viewport](bool on) {
+        viewport->setChannelEnabled(ViewportWidget::kChannelRed, on);
+    });
+    QObject::connect(channelG, &QToolButton::toggled, viewport, [viewport](bool on) {
+        viewport->setChannelEnabled(ViewportWidget::kChannelGreen, on);
+    });
+    QObject::connect(channelB, &QToolButton::toggled, viewport, [viewport](bool on) {
+        viewport->setChannelEnabled(ViewportWidget::kChannelBlue, on);
+    });
+    QObject::connect(channelA, &QToolButton::toggled, viewport, [viewport](bool on) {
+        viewport->setChannelEnabled(ViewportWidget::kChannelAlpha, on);
+    });
+    QObject::connect(transparency, &QCheckBox::toggled, viewport, &ViewportWidget::setCheckerboard);
+    QObject::connect(retryButton, &QToolButton::clicked, viewport, &ViewportWidget::retryNative);
+
+    QObject::connect(viewport, &ViewportWidget::viewChanged, panel, syncViewControls);
+    QObject::connect(&session, &StudioSession::sceneChanged, panel, syncViewControls);
+
+    QObject::connect(
+        viewport, &ViewportWidget::telemetryChanged, panel,
+        [viewport, frameHud, syncViewControls](bool presented, double frameMs, std::uint32_t, std::uint32_t) {
+            if (!viewport->isNativeMode()) {
+                frameHud->setText("Offscreen");
+            } else if (!viewport->lastError().isEmpty()) {
+                frameHud->setText("GPU Error");
+            } else if (presented) {
+                frameHud->setText(QString("%1 ms").arg(frameMs, 0, 'f', 1));
+            }
+            syncViewControls();
+        });
+
+    QObject::connect(
+        viewport, &ViewportWidget::errorChanged, panel,
+        [errorBar, errorLabel, retryButton, frameHud](const QString& error, bool fatal) {
+            const bool hasError = !error.isEmpty();
+            errorBar->setVisible(hasError);
+            errorLabel->setText(error);
+            retryButton->setVisible(fatal);
+            if (hasError) {
+                frameHud->setText("GPU Error");
+            }
+        });
+
+    syncViewControls();
     return panel;
 }

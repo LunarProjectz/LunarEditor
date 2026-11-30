@@ -3,8 +3,11 @@ add_library(lunar_studio_workspace OBJECT
     workspace/session.cpp
     widgets/preview.cpp
     widgets/timeline.cpp
+    widgets/viewport.cpp
 )
-target_link_libraries(lunar_studio_workspace PUBLIC Qt6::Widgets lunar_core)
+target_link_libraries(lunar_studio_workspace PUBLIC Qt6::Widgets lunar_core lunar_gpu)
+target_compile_definitions(lunar_studio_workspace PRIVATE
+    LUNAR_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
 set_target_properties(lunar_studio_workspace PROPERTIES AUTOMOC ON)
 
 set(effect_dir "${PROJECT_SOURCE_DIR}/shaders/fx")

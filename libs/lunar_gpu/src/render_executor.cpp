@@ -1163,6 +1163,9 @@ struct RenderExecutor::Impl {
         uniforms.width = width_;
         uniforms.height = height_;
         uniforms.pass = pass;
+        const float pixel_scale = std::min(
+            static_cast<float>(width_) / static_cast<float>(composition_width_),
+            static_cast<float>(height_) / static_cast<float>(composition_height_));
         const auto& parameters = node.parameters;
         const auto scalar_at = [&](std::size_t index, float fallback) {
             return index < parameters.size()
@@ -1179,7 +1182,7 @@ struct RenderExecutor::Impl {
         case ComputeEffect::DeepGlow:
             uniforms.values[0] = {
                 scalar_at(0, 0.2F),
-                scalar_at(1, 20.0F),
+                scalar_at(1, 20.0F) * pixel_scale,
                 scalar_at(2, 1.0F),
                 0.0F,
             };
@@ -1191,7 +1194,7 @@ struct RenderExecutor::Impl {
             break;
         case ComputeEffect::BlurMoCurves:
             uniforms.values[0] = {
-                scalar_at(0, 0.0F),
+                scalar_at(0, 0.0F) * pixel_scale,
                 scalar_at(1, 0.0F),
                 scalar_at(2, 8.0F),
                 0.0F,
@@ -1201,7 +1204,7 @@ struct RenderExecutor::Impl {
         case ComputeEffect::EdgeRays:
             uniforms.values[0] = {
                 scalar_at(0, 100.0F),
-                scalar_at(1, 100.0F),
+                scalar_at(1, 100.0F) * pixel_scale,
                 scalar_at(2, 16.0F),
                 0.0F,
             };
@@ -1213,7 +1216,7 @@ struct RenderExecutor::Impl {
             break;
         case ComputeEffect::UnsharpMask:
             uniforms.values[0] = {
-                scalar_at(0, 5.0F),
+                scalar_at(0, 5.0F) * pixel_scale,
                 scalar_at(1, 50.0F),
                 scalar_at(2, 0.0F),
                 0.0F,
@@ -1221,7 +1224,7 @@ struct RenderExecutor::Impl {
             break;
         case ComputeEffect::TurbulentDisplace:
             uniforms.values[0] = {
-                scalar_at(0, 0.0F),
+                scalar_at(0, 0.0F) * pixel_scale,
                 scalar_at(1, 50.0F),
                 scalar_at(2, 2.0F),
                 0.0F,
@@ -1230,7 +1233,7 @@ struct RenderExecutor::Impl {
             break;
         case ComputeEffect::RippleDissolve:
             uniforms.values[0] = {
-                scalar_at(0, 0.0F),
+                scalar_at(0, 0.0F) * pixel_scale,
                 scalar_at(1, 10.0F),
                 scalar_at(2, 0.0F),
                 0.0F,
@@ -1244,9 +1247,9 @@ struct RenderExecutor::Impl {
             break;
         case ComputeEffect::DropShadow:
             uniforms.values[0] = {
-                scalar_at(0, 5.0F),
+                scalar_at(0, 5.0F) * pixel_scale,
                 scalar_at(1, 135.0F),
-                scalar_at(2, 10.0F),
+                scalar_at(2, 10.0F) * pixel_scale,
                 0.0F,
             };
             {
@@ -1269,7 +1272,7 @@ struct RenderExecutor::Impl {
             break;
         case ComputeEffect::StylizeLed:
             uniforms.values[0] = {
-                scalar_at(0, 8.0F),
+                scalar_at(0, 8.0F) * pixel_scale,
                 scalar_at(1, 50.0F),
                 scalar_at(2, 10.0F),
                 0.0F,
@@ -1283,7 +1286,7 @@ struct RenderExecutor::Impl {
         case ComputeEffect::StylizeJpeg:
             uniforms.values[0] = {
                 scalar_at(0, 0.0F),
-                scalar_at(1, 8.0F),
+                scalar_at(1, 8.0F) * pixel_scale,
                 scalar_at(2, 2.0F),
                 scalar_at(3, 0.0F),
             };

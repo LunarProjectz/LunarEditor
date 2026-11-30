@@ -2,64 +2,353 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <initializer_list>
+#include <numbers>
+#include <utility>
 
 using namespace lunar;
 
 namespace {
 
+EntityId addSolidAsset(
+    ProjectState& project,
+    std::string name,
+    std::int32_t width,
+    std::int32_t height,
+    glm::dvec4 color)
+{
+    Asset asset;
+    asset.name = std::move(name);
+    asset.kind = AssetKind::Solid;
+    asset.width = width;
+    asset.height = height;
+    asset.color = color;
+    const EntityId id = asset.id;
+    project.assets.push_back(std::move(asset));
+    return id;
+}
+
+MaskPath ellipseMask(
+    std::string name,
+    double cx,
+    double cy,
+    double rx,
+    double ry,
+    double angleDeg = 0.0,
+    bool inverted = false,
+    double feather = 1.0,
+    double opacity = 100.0)
+{
+    constexpr double kappa = 0.5522847498307936;
+    const double rad = angleDeg * (std::numbers::pi / 180.0);
+    const double c = std::cos(rad);
+    const double s = std::sin(rad);
+    const auto rot = [c, s](double x, double y) {
+        return glm::dvec2{x * c - y * s, x * s + y * c};
+    };
+
+    const glm::dvec2 center{cx, cy};
+    MaskPath mask;
+    mask.name = std::move(name);
+    mask.inverted = inverted;
+    mask.feather.base_value = feather;
+    mask.opacity.base_value = opacity;
+    mask.vertices = {
+        {center + rot(0.0, -ry), rot(-kappa * rx, 0.0), rot(kappa * rx, 0.0), false},
+        {center + rot(rx, 0.0), rot(0.0, -kappa * ry), rot(0.0, kappa * ry), false},
+        {center + rot(0.0, ry), rot(kappa * rx, 0.0), rot(-kappa * rx, 0.0), false},
+        {center + rot(-rx, 0.0), rot(0.0, kappa * ry), rot(0.0, -kappa * ry), false},
+    };
+    return mask;
+}
+
+MaskPath polyMask(
+    std::string name,
+    std::initializer_list<glm::dvec2> points,
+    bool inverted = false,
+    double feather = 0.6,
+    double opacity = 100.0)
+{
+    MaskPath mask;
+    mask.name = std::move(name);
+    mask.inverted = inverted;
+    mask.feather.base_value = feather;
+    mask.opacity.base_value = opacity;
+    mask.vertices.reserve(points.size());
+    for (const auto& pt : points) {
+        mask.vertices.push_back({pt, {0.0, 0.0}, {0.0, 0.0}, true});
+    }
+    return mask;
+}
+
+MaskPath rectMask(
+    std::string name,
+    double x,
+    double y,
+    double w,
+    double h,
+    bool inverted = false,
+    double feather = 0.6,
+    double opacity = 100.0)
+{
+    return polyMask(
+        std::move(name),
+        {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}},
+        inverted,
+        feather,
+        opacity);
+}
+
+void appendTitleGlyphs(std::vector<MaskPath>& masks)
+{
+    // Subtle horizon rule and center register mark below the lunar disc.
+    masks.push_back(rectMask("Horizon Rule", 192.0, 783.0, 1536.0, 2.5, false, 0.5, 28.0));
+    masks.push_back(rectMask("Center Tick", 959.0, 764.0, 2.0, 42.0, false, 0.5, 36.0));
+
+    // Geometric "PENUMBRA" wordmark built purely from additive + subtractive masks.
+    constexpr double w = 52.0;
+    constexpr double h = 76.0;
+    constexpr double s = 10.0;
+    constexpr double pitch = 78.0;
+    constexpr double x0 = 960.0 - (7.0 * pitch + w) * 0.5;
+    constexpr double ty = 838.0;
+
+    const auto at = [](double lx, double dx, double dy) {
+        return glm::dvec2{lx + dx, ty + dy};
+    };
+
+    // P
+    {
+        const double lx = x0 + 0.0 * pitch;
+        masks.push_back(polyMask("Letter P", {
+            at(lx, 0, 0), at(lx, w, 0), at(lx, w, 44),
+            at(lx, s, 44), at(lx, s, h), at(lx, 0, h)
+        }));
+        masks.push_back(rectMask("Letter P Counter", lx + s, ty + s, w - 2.0 * s, 44.0 - 2.0 * s, true));
+    }
+    // E
+    {
+        const double lx = x0 + 1.0 * pitch;
+        masks.push_back(polyMask("Letter E", {
+            at(lx, 0, 0), at(lx, w, 0), at(lx, w, s), at(lx, s, s),
+            at(lx, s, 33), at(lx, w - 8, 33), at(lx, w - 8, 43), at(lx, s, 43),
+            at(lx, s, h - s), at(lx, w, h - s), at(lx, w, h), at(lx, 0, h)
+        }));
+    }
+    // N
+    {
+        const double lx = x0 + 2.0 * pitch;
+        masks.push_back(polyMask("Letter N", {
+            at(lx, 0, h), at(lx, 0, 0), at(lx, s, 0), at(lx, w - s, h - 18),
+            at(lx, w - s, 0), at(lx, w, 0), at(lx, w, h), at(lx, w - s, h),
+            at(lx, s, 18), at(lx, s, h)
+        }));
+    }
+    // U
+    {
+        const double lx = x0 + 3.0 * pitch;
+        masks.push_back(polyMask("Letter U", {
+            at(lx, 0, 0), at(lx, s, 0), at(lx, s, h - s), at(lx, w - s, h - s),
+            at(lx, w - s, 0), at(lx, w, 0), at(lx, w, h), at(lx, 0, h)
+        }));
+    }
+    // M
+    {
+        const double lx = x0 + 4.0 * pitch;
+        masks.push_back(polyMask("Letter M", {
+            at(lx, 0, h), at(lx, 0, 0), at(lx, s, 0), at(lx, w * 0.5, 34),
+            at(lx, w - s, 0), at(lx, w, 0), at(lx, w, h), at(lx, w - s, h),
+            at(lx, w - s, 18), at(lx, w * 0.5, 49), at(lx, s, 18), at(lx, s, h)
+        }));
+    }
+    // B
+    {
+        const double lx = x0 + 5.0 * pitch;
+        masks.push_back(polyMask("Letter B", {
+            at(lx, 0, 0), at(lx, w - 4, 0), at(lx, w - 4, 33),
+            at(lx, w, 38), at(lx, w, h), at(lx, 0, h)
+        }));
+        masks.push_back(rectMask("Letter B Upper", lx + s, ty + s, w - 2.0 * s - 4.0, 23.0, true));
+        masks.push_back(rectMask("Letter B Lower", lx + s, ty + 43.0, w - 2.0 * s, h - 43.0 - s, true));
+    }
+    // R
+    {
+        const double lx = x0 + 6.0 * pitch;
+        masks.push_back(polyMask("Letter R", {
+            at(lx, 0, 0), at(lx, w, 0), at(lx, w, 42), at(lx, w - 16, 42),
+            at(lx, w, h), at(lx, w - 12, h), at(lx, w - 28, 42),
+            at(lx, s, 42), at(lx, s, h), at(lx, 0, h)
+        }));
+        masks.push_back(rectMask("Letter R Counter", lx + s, ty + s, w - 2.0 * s, 42.0 - 2.0 * s, true));
+    }
+    // A
+    {
+        const double lx = x0 + 7.0 * pitch;
+        masks.push_back(polyMask("Letter A", {
+            at(lx, w * 0.5 - 5, 0), at(lx, w * 0.5 + 5, 0),
+            at(lx, w, h), at(lx, w - 11, h), at(lx, w - 17, 56),
+            at(lx, 17, 56), at(lx, 11, h), at(lx, 0, h)
+        }));
+        masks.push_back(polyMask("Letter A Counter", {
+            at(lx, w * 0.5, 16), at(lx, w - 20, 46), at(lx, 20, 46)
+        }, true));
+    }
+}
+
 ProjectState penumbra()
 {
     ProjectState project;
     project.name = "Penumbra";
+
     CompState comp;
     comp.name = project.name;
     comp.duration = comp.work_area_end = 8 * kTicksPerSecond;
+    comp.background_color = {0.0022, 0.0036, 0.0072, 1.0};
 
-    CompState rig;
-    rig.name = "Eclipse Rig";
-    rig.duration = rig.work_area_end = comp.duration;
+    // Real solid assets in linear ACEScg working space so every active layer renders natively.
+    const EntityId titleAsset = addSolidAsset(project, "Title Ink", comp.width, comp.height, {0.74, 0.90, 0.89, 1.0});
+    const EntityId rimAsset = addSolidAsset(project, "Corona Cyan", comp.width, comp.height, {0.40, 1.05, 0.94, 1.0});
+    const EntityId discAsset = addSolidAsset(project, "Lunar Slate", comp.width, comp.height, {0.018, 0.046, 0.062, 1.0});
+    const EntityId starAsset = addSolidAsset(project, "Starlight", comp.width, comp.height, {0.58, 0.82, 0.88, 1.0});
+    const EntityId skyAsset = addSolidAsset(project, "Deep Sky", comp.width, comp.height, {0.012, 0.028, 0.044, 1.0});
 
     constexpr std::array names{"Title", "Eclipse Rim", "Lunar Disc", "Star Field", "Deep Sky"};
-    constexpr std::array kinds{LayerKind::Text, LayerKind::Shape, LayerKind::Shape, LayerKind::Shape, LayerKind::Solid};
+    const std::array sources{titleAsset, rimAsset, discAsset, starAsset, skyAsset};
     for (std::size_t i = 0; i < names.size(); ++i) {
         LayerState layer;
         layer.name = names[i];
-        layer.kind = kinds[i];
-        layer.effects_enabled = i == 1;
+        layer.kind = LayerKind::Solid;
+        layer.source_id = sources[i];
+        layer.effects_enabled = (i == 1 || i == 2);
         layer.out_point = comp.duration;
         comp.layers.push_back(std::move(layer));
     }
 
     auto& layers = comp.layers;
-    layers[0].in_point = ticks_from_frame(24, comp.frame_rate);
+
+    // 0: Title — crisp geometric wordmark + horizon line, zero effects.
+    auto& title = layers[0];
+    title.in_point = ticks_from_frame(24, comp.frame_rate);
+    title.opacity.keyframes = {
+        {title.in_point, 0.0},
+        {ticks_from_frame(52, comp.frame_rate), 100.0},
+    };
+    appendTitleGlyphs(title.masks);
+
+    // 1: Eclipse Rim — subtractive crescent mask + HDR Deep Glow + animated rotation.
     auto& rim = layers[1];
     rim.in_point = ticks_from_frame(12, comp.frame_rate);
     rim.blend = BlendMode::Add;
     rim.motion_blur = true;
-    rim.opacity.keyframes = {{rim.in_point, 0.0}, {ticks_from_frame(68, comp.frame_rate), 100.0}};
+    rim.opacity.keyframes = {
+        {rim.in_point, 0.0},
+        {ticks_from_frame(68, comp.frame_rate), 100.0},
+    };
+    rim.transform.anchor_point.base_value = glm::dvec3{960.0, 448.0, 0.0};
+    rim.transform.position.base_value = glm::dvec3{960.0, 448.0, 0.0};
+    rim.transform.rotation_z.keyframes = {
+        {0, -10.0},
+        {comp.duration, 10.0},
+    };
+    rim.masks.push_back(ellipseMask("Rim Outer", 960.0, 448.0, 228.0, 228.0, 0.0, false, 5.0, 100.0));
+    rim.masks.push_back(ellipseMask("Rim Cutout", 992.0, 474.0, 216.0, 216.0, 0.0, true, 9.0, 100.0));
+
     EffectInstance glow;
     glow.name = "Deep Glow";
     glow.match_name = "fx.deep_glow";
-    glow.parameters = {make_animated_property("radius", 48.0),
-                       make_animated_property("intensity", 1.25),
-                       make_animated_property("threshold", 0.64)};
+    glow.parameters = {
+        make_animated_property("threshold", 0.18),
+        make_animated_property("radius", 48.0),
+        make_animated_property("intensity", 1.35),
+        make_animated_property("tint", glm::dvec3{0.46, 0.96, 0.89}),
+        make_animated_property("aspect", 1.0),
+        make_animated_property("falloff", 1.15),
+    };
     rim.effects.push_back(std::move(glow));
-    MaskPath mask;
-    mask.name = "Rim Mask";
-    mask.vertices = {{{851.0, 399.0}}, {{960.0, 274.0}}, {{1069.0, 399.0}}};
-    rim.masks.push_back(std::move(mask));
-    layers[2].three_d = true;
-    layers[3].shy = true;
-    layers[3].blend = BlendMode::Screen;
 
-    Asset sky;
-    sky.name = "Deep Sky";
-    sky.kind = AssetKind::Solid;
-    sky.width = comp.width;
-    sky.height = comp.height;
-    sky.color = {0.035, 0.055, 0.082, 1.0};
-    layers[4].source_id = sky.id;
-    project.assets.push_back(std::move(sky));
+    // 2: Lunar Disc — tilted orbital ring (additive - subtractive) + lunar sphere + Bevel Alpha.
+    auto& disc = layers[2];
+    disc.transform.anchor_point.base_value = glm::dvec3{960.0, 448.0, 0.0};
+    disc.transform.position.base_value = glm::dvec3{960.0, 448.0, 0.0};
+    disc.transform.rotation_z.keyframes = {
+        {0, -4.5},
+        {comp.duration, 4.5},
+    };
+    disc.masks.push_back(ellipseMask("Orbit Ring Outer", 960.0, 448.0, 550.0, 108.0, -14.0, false, 1.5, 62.0));
+    disc.masks.push_back(ellipseMask("Orbit Ring Inner", 960.0, 448.0, 541.0, 99.0, -14.0, true, 1.5, 100.0));
+    disc.masks.push_back(ellipseMask("Disc Sphere", 960.0, 448.0, 218.0, 218.0, 0.0, false, 2.0, 100.0));
+
+    EffectInstance bevel;
+    bevel.name = "Bevel Alpha";
+    bevel.match_name = "fx.bevel_alpha";
+    bevel.parameters = {
+        make_animated_property("depth", 14.0),
+        make_animated_property("intensity", 44.0),
+        make_animated_property("light_angle", 135.0),
+        make_animated_property("light_color", glm::dvec3{0.52, 0.95, 0.89}),
+    };
+    disc.effects.push_back(std::move(bevel));
+
+    // 3: Star Field — soft nebula haze + crisp stars with gentle cosmic parallax drift.
+    auto& stars = layers[3];
+    stars.shy = true;
+    stars.blend = BlendMode::Screen;
+    stars.transform.anchor_point.base_value = glm::dvec3{960.0, 540.0, 0.0};
+    stars.transform.position.keyframes = {
+        {0, glm::dvec3{946.0, 548.0, 0.0}},
+        {comp.duration, glm::dvec3{974.0, 532.0, 0.0}},
+    };
+    stars.masks.push_back(ellipseMask("Nebula Haze", 960.0, 448.0, 680.0, 220.0, -14.0, false, 180.0, 16.0));
+    constexpr std::array<std::array<double, 4>, 18> starCoords{{
+        {176.0, 136.0, 3.2, 85.0}, {324.0, 248.0, 2.4, 62.0}, {468.0, 116.0, 4.6, 95.0},
+        {612.0, 218.0, 2.6, 70.0}, {1326.0, 162.0, 4.2, 92.0}, {1484.0, 128.0, 2.8, 68.0},
+        {1652.0, 256.0, 4.8, 96.0}, {1754.0, 164.0, 2.6, 72.0}, {244.0, 512.0, 3.8, 86.0},
+        {386.0, 654.0, 2.6, 65.0}, {1546.0, 548.0, 3.6, 82.0}, {1692.0, 684.0, 3.0, 74.0},
+        {284.0, 916.0, 3.4, 78.0}, {518.0, 964.0, 2.4, 58.0}, {1412.0, 948.0, 3.2, 74.0},
+        {1628.0, 912.0, 4.0, 88.0}, {736.0, 134.0, 2.8, 76.0}, {1198.0, 124.0, 3.0, 80.0},
+    }};
+    for (std::size_t i = 0; i < starCoords.size(); ++i) {
+        const auto& s = starCoords[i];
+        stars.masks.push_back(ellipseMask(
+            "Star " + std::to_string(i + 1),
+            s[0], s[1], s[2], s[2], 0.0, false, 1.4, s[3]));
+    }
+
+    // 4: Deep Sky — atmospheric radial glow over midnight background.
+    auto& sky = layers[4];
+    sky.masks.push_back(ellipseMask("Atmosphere Glow", 960.0, 448.0, 720.0, 520.0, 0.0, false, 360.0, 100.0));
+
+    // Secondary composition: Eclipse Rig — also 100% natively renderable.
+    CompState rig;
+    rig.name = "Eclipse Rig";
+    rig.duration = rig.work_area_end = comp.duration;
+    rig.background_color = {0.003, 0.005, 0.009, 1.0};
+    {
+        LayerState ring;
+        ring.name = "Calibration Ring";
+        ring.kind = LayerKind::Solid;
+        ring.source_id = rimAsset;
+        ring.blend = BlendMode::Add;
+        ring.effects_enabled = false;
+        ring.out_point = rig.duration;
+        ring.transform.anchor_point.base_value = glm::dvec3{960.0, 540.0, 0.0};
+        ring.transform.position.base_value = glm::dvec3{960.0, 540.0, 0.0};
+        ring.transform.rotation_z.keyframes = {{0, 0.0}, {rig.duration, 18.0}};
+        ring.masks.push_back(ellipseMask("Outer Ring", 960.0, 540.0, 310.0, 310.0, 0.0, false, 2.0, 85.0));
+        ring.masks.push_back(ellipseMask("Inner Cutout", 960.0, 540.0, 296.0, 296.0, 0.0, true, 2.0, 100.0));
+        rig.layers.push_back(std::move(ring));
+
+        LayerState rigSky;
+        rigSky.name = "Rig Sky";
+        rigSky.kind = LayerKind::Solid;
+        rigSky.source_id = skyAsset;
+        rigSky.effects_enabled = false;
+        rigSky.out_point = rig.duration;
+        rigSky.masks.push_back(ellipseMask("Rig Glow", 960.0, 540.0, 620.0, 420.0, 0.0, false, 280.0, 100.0));
+        rig.layers.push_back(std::move(rigSky));
+    }
+
     project.comps = {std::move(comp), std::move(rig)};
     return project;
 }
@@ -129,11 +418,23 @@ StudioSession::StudioSession(QObject* parent) : QObject(parent), document_(penum
 {
     const auto& comp = document_.project().comps.front();
     (void)document_.set_active_comp(comp.id);
+    publishProjectSnapshot();
     selectedLayer_ = comp.layers[1].id;
     playhead_ = ticks_from_frame(68, comp.frame_rate);
     timer_.setInterval(8);
     timer_.setTimerType(Qt::PreciseTimer);
     connect(&timer_, &QTimer::timeout, this, &StudioSession::advance);
+}
+
+StudioSession::ProjectSnapshotPtr StudioSession::projectSnapshot() const
+{
+    return std::atomic_load(&projectSnapshot_);
+}
+
+void StudioSession::publishProjectSnapshot()
+{
+    auto next = std::make_shared<const ProjectState>(document_.project());
+    std::atomic_store(&projectSnapshot_, std::move(next));
 }
 
 void StudioSession::openComposition(EntityId id)
@@ -363,6 +664,7 @@ void StudioSession::publish()
         (void)document_.set_active_comp(document_.project().comps.front().id);
         comp = snapshot();
     }
+    publishProjectSnapshot();
     if (std::ranges::find(comp->layers, selectedLayer_, &LayerState::id) == comp->layers.end())
         selectLayer(comp->layers.empty() ? kInvalidEntityId : comp->layers.front().id);
     seek(playhead_);

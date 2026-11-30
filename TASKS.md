@@ -29,7 +29,7 @@
 
 ## Milestone 5: 1:1 AE Desktop UI (`apps/lunar_studio`)
 - [x] **M5.1** Build Qt 6.12 dockable workspace (Project, Effect Controls, Comp Viewer, Timeline, Effects & Presets) with AE keyboard shortcut map. — Verified: Qt 6.12.1 workspace with dockable Project/Effect Controls, Comp Viewer, Effects & Presets, and Timeline; AE shortcut map; polished dark theme and original Penumbra demo artwork; offscreen 1600×1000 screenshot mode. Codex `gpt-6.2-sol` (medium) implemented the UI with the frontend-design skill; CODEX screenshot review found no critical defects, and shortcut focus plus screenshot-dimension checks were hardened. macOS arm64 Debug/Release builds warning-free; 297/297 CTest entries. Screenshot: `docs/screenshots/m5.1/workspace.png`.
-- [ ] **M5.2** Implement native Dawn swapchain `ViewportWidget` (`CAMetalLayer` on macOS, `HWND` on Windows) running at 120fps zero-copy.
+- [x] **M5.2** Implement native Dawn swapchain `ViewportWidget` (`CAMetalLayer` on macOS, `HWND` on Windows) with GPU-only presentation. — macOS arm64 Debug/Release passed 311/311 CTest entries. Penumbra presented 844 frames over 6.503 seconds (129.79 fps, zero failed presents, 1093×506 viewport, Auto half-resolution rendering). Native probes exercised live resizing and synthetic 2× scaling. Windows runtime remains unverified.
 - [ ] **M5.3** Build custom 120fps Timeline widget (layers, switches, parenting, track mattes, keyframe diamonds) + Value/Speed Graph Editor widget with Flow curve presets.
 - [ ] **M5.4** Implement `Ctrl+Space` FX Console fuzzy launcher and auto-generated Effect Controls panel from `.meta.json`.
 

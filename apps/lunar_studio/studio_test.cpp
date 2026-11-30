@@ -1,19 +1,26 @@
+#include "lunar/gpu/render_graph.hpp"
+#include "widgets/viewport.hpp"
 #include "workspace/session.hpp"
 #include "workspace/workspace.hpp"
 
+#include <QCheckBox>
+#include <QComboBox>
 #include <QDockWidget>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QSpinBox>
-#include <QTextEdit>
-#include <QVBoxLayout>
 #include <QStyleFactory>
 #include <QTest>
+#include <QTextEdit>
+#include <QToolButton>
 #include <QTreeWidget>
+#include <QVBoxLayout>
 
 #include <cmath>
+#include <initializer_list>
+#include <string>
 
 class StudioTest final : public QObject {
     Q_OBJECT
@@ -23,11 +30,14 @@ private slots:
     {
         StudioSession session;
         const auto original = session.snapshot();
+        const auto originalProject = session.projectSnapshot();
+        QVERIFY(originalProject != nullptr);
         const auto initialLayer = session.selectedLayer();
         const auto time = session.playhead();
 
         session.easyEase();
         auto eased = session.snapshot();
+        QVERIFY(session.projectSnapshot() != originalProject);
         QCOMPARE(eased->layers[1].opacity.keyframes.back().in_interp, lunar::InterpMode::Bezier);
         QCOMPARE(original->layers[1].opacity.keyframes.back().in_interp, lunar::InterpMode::Linear);
         session.undo();
@@ -61,6 +71,135 @@ private slots:
         QCOMPARE(session.document().project().comps.size(), std::size_t{2});
         session.redo();
         QCOMPARE(*session.snapshot(), *precomposed);
+    }
+
+    void penumbraRenderGraph()
+    {
+        StudioSession session;
+        const auto project = session.projectSnapshot();
+        QVERIFY(project != nullptr);
+        QCOMPARE(project->comps.size(), std::size_t{2});
+
+        const auto verifyComp = [&project](const lunar::CompState& comp, std::initializer_list<std::int64_t> frames) {
+            lunar::gpu::RenderConfig config;
+            config.width = static_cast<std::uint32_t>(comp.width);
+            config.height = static_cast<std::uint32_t>(comp.height);
+            config.precision = lunar::gpu::Precision::Half;
+            config.include_display_transform = true;
+
+            lunar::gpu::RenderContext context;
+            context.project = project.get();
+
+            for (const std::int64_t frame : frames) {
+                const auto ticks = lunar::ticks_from_frame(frame, comp.frame_rate);
+                const auto graph = lunar::gpu::compile_render_graph(comp, ticks, config, context);
+                QVERIFY(graph.root != lunar::gpu::kInvalidNode);
+                QVERIFY2(graph.issues.empty(),
+                         graph.issues.empty() ? "" : graph.issues.front().message.c_str());
+                for (const auto& node : graph.nodes) {
+                    QCOMPARE(node.status, lunar::gpu::RenderNodeStatus::Ready);
+                    const bool supported = node.kind == lunar::gpu::RenderNodeKind::SolidColor
+                        || node.kind == lunar::gpu::RenderNodeKind::MaskRaster
+                        || node.kind == lunar::gpu::RenderNodeKind::PixelOp
+                        || node.kind == lunar::gpu::RenderNodeKind::ComputeFX
+                        || node.kind == lunar::gpu::RenderNodeKind::CompositeBlend
+                        || node.kind == lunar::gpu::RenderNodeKind::OCIODisplay;
+                    QVERIFY2(supported, std::string(lunar::gpu::render_node_kind_name(node.kind)).c_str());
+                }
+            }
+        };
+
+        verifyComp(project->comps[0], {0, 24, 68, 120, 191});
+        verifyComp(project->comps[1], {0, 68});
+    }
+
+    void viewportControls()
+    {
+        auto window = makeWorkspace();
+        window->resize(1600, 1000);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowActive(window.get()));
+
+        auto* viewer = window->findChild<QDockWidget*>("Comp Viewer");
+        QVERIFY(viewer);
+        auto* viewport = viewer->findChild<ViewportWidget*>("viewport-surface");
+        QVERIFY(viewport);
+        QVERIFY(!viewport->isNativeMode());
+
+        auto* zoomCombo = viewer->findChild<QComboBox*>("viewport-zoom-combo");
+        auto* zoomOut = viewer->findChild<QToolButton*>("viewport-zoom-out");
+        auto* zoomIn = viewer->findChild<QToolButton*>("viewport-zoom-in");
+        auto* resetView = viewer->findChild<QToolButton*>("viewport-reset-view");
+        auto* panToggle = viewer->findChild<QToolButton*>("viewport-pan-toggle");
+        auto* zoomReadout = viewer->findChild<QLabel*>("viewport-zoom-readout");
+        auto* resCombo = viewer->findChild<QComboBox*>("viewport-resolution-combo");
+        auto* channelR = viewer->findChild<QToolButton*>("channel-r");
+        auto* channelG = viewer->findChild<QToolButton*>("channel-g");
+        auto* channelB = viewer->findChild<QToolButton*>("channel-b");
+        auto* channelA = viewer->findChild<QToolButton*>("channel-a");
+        auto* checkerboard = viewer->findChild<QCheckBox*>("viewport-checkerboard");
+        auto* frameHud = viewer->findChild<QLabel*>("viewport-frame-ms");
+        auto* metrics = viewer->findChild<QLabel*>("viewport-metrics");
+        QVERIFY(zoomCombo && zoomOut && zoomIn && resetView && panToggle && zoomReadout);
+        QVERIFY(resCombo && channelR && channelG && channelB && channelA && checkerboard);
+        QVERIFY(frameHud && metrics);
+
+        QCOMPARE(viewport->view().channels, 0xFU);
+        QVERIFY(viewport->view().checkerboard);
+        QCOMPARE(viewport->view().zoom, 0.0);
+        QVERIFY(viewport->effectiveZoom() > 0.0);
+        QVERIFY(zoomReadout->text().contains("Fit"));
+        QCOMPARE(frameHud->text(), QString("Offscreen"));
+        QVERIFY(metrics->text().contains("1920"));
+
+        // Explicit zoom + zoom in/out + pan + reset.
+        zoomCombo->setCurrentIndex(3); // 100%
+        QCOMPARE(viewport->view().zoom, 1.0);
+        QCOMPARE(viewport->effectiveZoom(), 1.0);
+        QCOMPARE(zoomReadout->text(), QString("100%"));
+
+        zoomIn->click();
+        QVERIFY(viewport->view().zoom > 1.1);
+        zoomOut->click();
+        QVERIFY(std::abs(viewport->view().zoom - 1.0) < 0.02);
+
+        panToggle->click();
+        QVERIFY(viewport->panToolActive());
+        viewport->setPan(48.0, -32.0);
+        QCOMPARE(viewport->view().pan_x, 48.0);
+        QCOMPARE(viewport->view().pan_y, -32.0);
+
+        resetView->click();
+        QCOMPARE(viewport->view().zoom, 0.0);
+        QCOMPARE(viewport->view().pan_x, 0.0);
+        QCOMPARE(viewport->view().pan_y, 0.0);
+
+        // Independent RGBA toggles.
+        const QImage rgbImage = viewport->grab().toImage();
+        channelA->click();
+        QCOMPARE(viewport->view().channels, ViewportWidget::kChannelsRgb);
+        channelA->click();
+        QCOMPARE(viewport->view().channels, 0xFU);
+        channelR->click();
+        QCOMPARE(viewport->view().channels, 0xEU);
+        channelG->click();
+        channelB->click();
+        QCOMPARE(viewport->view().channels, ViewportWidget::kChannelAlpha);
+        const QImage alphaImage = viewport->grab().toImage();
+        QVERIFY(alphaImage != rgbImage);
+
+        // Restore RGBA and test checkerboard + resolution divisor.
+        channelR->click();
+        channelG->click();
+        channelB->click();
+        QCOMPARE(viewport->view().channels, 0xFU);
+
+        checkerboard->click();
+        QVERIFY(!viewport->view().checkerboard);
+        resCombo->setCurrentIndex(1);
+        QCOMPARE(viewport->resolutionDivisor(), std::uint32_t{2});
+        resCombo->setCurrentIndex(2);
+        QCOMPARE(viewport->resolutionDivisor(), std::uint32_t{4});
     }
 
     void focusGuards()

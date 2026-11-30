@@ -43,6 +43,11 @@ constexpr auto style = R"(
     QToolButton { padding: 5px 10px; border: 1px solid transparent; border-radius: 3px; }
     QToolButton:hover { background: #2e3942; border-color: #435760; }
     QToolButton:pressed { background: #355258; }
+    QToolButton:checked { background: #2c474c; border-color: #62b3a8; color: #e8f8f6; }
+    QToolButton[channel="r"]:checked { background: #4d262b; border-color: #d96b6b; color: #ffdada; }
+    QToolButton[channel="g"]:checked { background: #234532; border-color: #6bc785; color: #d8ffe4; }
+    QToolButton[channel="b"]:checked { background: #223752; border-color: #6ba3e0; color: #dbeeff; }
+    QToolButton[channel="a"]:checked { background: #3b424d; border-color: #c8d4e0; color: #f2f6fa; }
     QDockWidget::title { background: #252a33; padding: 8px 10px; border-bottom: 1px solid #353b45; }
     QTabBar::tab { background: #1a1e25; color: #aeb9c8; padding: 7px 12px; border-bottom: 2px solid #303640; }
     QTabBar::tab:selected { background: #262d36; color: #e8f4f6; border-bottom-color: #85e0d3; }
@@ -146,6 +151,8 @@ QWidget* controlsPanel(StudioSession& session)
                 QString value;
                 if (const auto* number = std::get_if<double>(&param.base_value))
                     value = QString::number(*number);
+                else if (const auto* vec = std::get_if<glm::dvec3>(&param.base_value))
+                    value = QString("%1, %2, %3").arg(vec->x, 0, 'f', 2).arg(vec->y, 0, 'f', 2).arg(vec->z, 0, 'f', 2);
                 auto name = QString::fromStdString(param.match_name);
                 if (!name.isEmpty())
                     name[0] = name.front().toUpper();

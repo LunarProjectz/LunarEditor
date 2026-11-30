@@ -8,13 +8,14 @@ cmake --build --preset macos-arm64-debug -j 6
 ctest --preset macos-arm64-debug --output-on-failure
 
 out/build/macos-arm64-debug/apps/lunar_studio/lunar_studio
+out/build/macos-arm64-debug/apps/lunar_studio/lunar_studio --viewport-benchmark --duration-ms 2200
 QT_QPA_PLATFORM=offscreen out/build/macos-arm64-debug/apps/lunar_studio/lunar_studio \
   --screenshot-dir out/studio-capture
 ```
 
-Use `--screenshot path/to/file.png` to set the filename. Both capture options request a 1600 × 1000 logical-pixel window and save its actual backing pixels. CTest checks the PNG at 1× scale with Qt’s offscreen platform plugin and measures pixel variance in the viewer, timeline, and Project dock. To capture through Cocoa on macOS from a signed-in desktop, run the same screenshot command with `QT_QPA_PLATFORM=cocoa`.
+Use `--screenshot path/to/file.png` to set the filename. Both capture options request a 1600 × 1000 logical-pixel window and save its actual backing pixels. CTest checks the PNG at 1× scale with Qt’s offscreen platform plugin and measures pixel variance in the viewer, timeline, and Project dock. Use `--viewport-smoke` or `--viewport-benchmark` (with optional `--duration-ms`, minimum 2000 ms) on a live macOS/Windows desktop to present changing frames over the native Dawn swapchain and log real present count, frame timing, and physical viewport dimensions.
 
-Drag panel titles to rearrange or float them. The Window menu reopens closed panels and resets the workspace. Studio saves the layout when a normal session exits. Screenshot mode captures the default layout. The preview controls change the demo image's zoom, sampling resolution, channel, and transparency grid. Find Effects focuses the filter for the bundled effect catalog. Double-click a composition in Project to open it.
+Drag panel titles to rearrange or float them. The Window menu reopens closed panels and resets the workspace. Studio saves the layout when a normal session exits. Screenshot mode captures the default layout. The Comp Viewer embeds a native GPU `ViewportWidget` (`CAMetalLayer` on macOS, `HWND` on Windows) driven by a dedicated worker thread and latest-frame mailbox consuming immutable composition and project asset snapshots (with an offscreen QPainter fallback strictly for `QT_QPA_PLATFORM=offscreen` tests). Its toolbar controls zoom presets, cursor-anchored wheel zoom, pan/reset, effective zoom readout, sampling resolution, independent R/G/B/A channel toggles, checkerboard transparency, frame-ms HUD, and DPR/physical viewport metrics. Find Effects focuses the filter for the bundled effect catalog. Double-click a composition in Project to open it.
 
 ## Shortcut map
 
@@ -40,6 +41,8 @@ Click a track to select its layer, a supported switch to toggle it, or the ruler
 | Platform redo shortcut | Redo |
 | Cmd+Q (macOS) | Quit LunarEditor |
 
-On macOS, Qt maps its Ctrl shortcut modifier to Command. On Windows, the modifier is Control. The Penumbra illustration is drawn with QPainter and follows layer visibility and trims.
+On macOS, Qt maps its Ctrl shortcut modifier to Command. On Windows, the modifier is Control. The bundled Penumbra and Eclipse Rig compositions use real supported solid assets, additive/subtractive bezier and polygon masks, 2D transforms, and native compute effects (`Deep Glow`, `Bevel Alpha`) for direct GPU presentation.
 
-`StudioSession` owns the UI-thread project, selection and tick time. Future timeline, graph and viewer components can subscribe to its scene, selection and time signals. Edits enter through `ICommand`, and render consumers can pull the immutable composition snapshot from `ProjectDocument`. Native rendering is M5.2, graph editing is M5.3, and descriptor-generated effect editors and FX Console are M5.4.
+`StudioSession` owns the UI-thread project, selection and tick time. Edits enter through `ICommand`, and render consumers pull immutable composition and project asset snapshots without locking the UI thread. Graph editing is M5.3, and descriptor-generated effect editors and FX Console are M5.4.
+
+Auto preview quality matches the composition render scale to its on-screen backing pixels. Full, Half, and Quarter override it. The native benchmark excludes the first drawable and pipeline warm-up.
