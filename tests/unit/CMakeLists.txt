@@ -56,6 +56,17 @@ catch_discover_tests(lunar_aep_tests
     DISCOVERY_MODE PRE_TEST
     PROPERTIES LABELS "unit;aep")
 
+add_executable(lunar_gpu_tests
+    gpu_device_test.cpp
+    gpu_shader_loader_test.cpp
+    gpu_shader_module_test.cpp
+    gpu_texture_pool_test.cpp)
+target_link_libraries(lunar_gpu_tests PRIVATE lunar_gpu Catch2::Catch2WithMain)
+catch_discover_tests(lunar_gpu_tests
+    TEST_PREFIX "unit/gpu/"
+    DISCOVERY_MODE PRE_TEST
+    PROPERTIES LABELS "unit;gpu")
+
 add_test(NAME lunar_cli.help
     COMMAND ${CMAKE_COMMAND}
         "-DLUNAR_CLI_EXECUTABLE=$<TARGET_FILE:lunar_cli>"

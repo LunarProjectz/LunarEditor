@@ -17,7 +17,7 @@
 - [x] **M2.3** Wire `lunar_cli --inspect <file.aep> --out <file.lunarproj>` and verify against benchmark `.aep` test fixtures in Catch2. — Verified: macOS arm64 Debug/Release `-j 6` builds have 0 warnings; `ctest --preset` passes 231/231 tests; end-to-end `.aep`/`.aepx` synthetic fixtures import with `.lunarproj` + Import Report output. Real AE benchmark fixtures were unavailable, so semantic binary fidelity remains explicitly unverified in `docs/RESEARCH_NOTES.md`.
 
 ## Milestone 3: Dawn GPU Engine & Render DAG (`libs/lunar_gpu`)
-- [ ] **M3.1** Initialize `dawn::webgpu_dawn` headless device, WGSL shader loader (with debug hot-reload), and `RGBA16Float`/`RGBA32Float` LRU `TexturePool`.
+- [x] **M3.1** Initialize `dawn::webgpu_dawn` headless device, WGSL shader loader (with debug hot-reload), and `RGBA16Float`/`RGBA32Float` LRU `TexturePool`. — Verified: Dawn `20261111.144539` (Metal) initializes headlessly; shader compilation info rejects invalid WGSL and hot reload keeps the last good module; texture pool enforces byte budgets, RGBA16/32Float, mip accounting, LRU eviction, and concurrent leases. macOS arm64 Debug/Release `-j 6` builds have 0 warnings; both pass 244/244 CTest entries.
 - [ ] **M3.2** Implement DAG compiler (`RenderNode`, `xxHash64` cache keys, dead-node culling, `PixelOpNode` shader fusion).
 - [ ] **M3.3** Implement core WGSL shaders: 2D affine/3D perspective transform, GPU bezier mask rasterizer, all 15 blend modes, track mattes, and OpenColorIO (`ACEScg` -> sRGB) display transform.
 - [ ] **M3.4** Build headless Golden Frame test runner (`tests/golden`) with PSNR >= 45 dB verification.

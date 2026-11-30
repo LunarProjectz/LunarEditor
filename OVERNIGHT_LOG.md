@@ -4,12 +4,12 @@
 
 Session in progress on branch `overnight/lunar-build`.
 
-- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3.
-- Current task: Milestone 2 complete; M3.1 is next.
-- Build / CTest: macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 231/231 CTest entries.
-- Golden Frame PSNR: not applicable; no GPU/shader changes.
-- REA findings: no AE rule recovered; Hopper launch was denied by macOS Apple Events authorization. M2 semantic import fidelity is limited to explicit XML metadata/effects and synthetic fixtures, documented in `docs/RESEARCH_NOTES.md`.
-- Next step: initialize the Dawn headless device, WGSL loader/hot reload, and LRU float texture pool for M3.1.
+- Completed tasks: M0.1, M0.2, M1.1, M1.2, M1.3, M2.1, M2.2, M2.3, M3.1.
+- Current task: Milestone 3 in progress; M3.2 is next.
+- Build / CTest: M3.1 checkpoint `c21f464`; macOS arm64 Debug and Release build with `-j 6` and zero warnings; both pass 244/244 CTest entries.
+- Golden Frame PSNR: not applicable yet; M3.4 owns the PSNR harness.
+- REA findings: no AE rule recovered; M2 import fidelity remains bounded as documented in `docs/RESEARCH_NOTES.md`.
+- Next step: implement the typed render DAG compiler with xxHash64 cache keys, dead-node culling, and PixelOpNode shader fusion for M3.2.
 
 ## Session entries
 
@@ -167,3 +167,19 @@ Session in progress on branch `overnight/lunar-build`.
 - Warnings/tests: Debug and Release compile policies are active; 231/231 tests pass in both.
 - Known limitation: no real AE benchmark fixtures and no REA-verified semantic binary layouts; importer warnings and research notes state this explicitly.
 - Audit result: no CRITICAL or HIGH findings within the documented import boundary.
+
+### 2026-11-30 08:25 CST — M3.1 started
+
+- Dawn `20261111.144539` is available at the pinned vcpkg baseline; Metal is a default feature on macOS.
+- Installing Dawn with `VCPKG_MAX_CONCURRENCY=6`; no REA or build process is running concurrently.
+- M3.1 scope: headless device/adapter initialization, WGSL source loader with Debug file-watch hot reload, and typed LRU texture pool for RGBA16Float/RGBA32Float. Golden PSNR harness remains M3.4.
+
+### 2026-11-30 09:05 CST — M3.1 complete
+
+- Added `dawn` `20261111.144539` to the vcpkg manifest and linked the static `dawn::webgpu_dawn` target with Metal enabled on macOS.
+- Added `GpuDevice`: headless instance/adapter/device/queue creation with explicit backend selection, adapter info capture, device-lost and uncaptured-error callbacks. The 2026 Dawn C API requires `WGPUInstanceFeatureName_TimedWaitAny` for `wgpuInstanceWaitAny`.
+- Added `ShaderSource` and `ShaderModule`: exact-file loading, metadata-based change detection, two-phase reload, and Dawn compilation-info validation. Invalid WGSL is rejected at creation and a failed hot reload keeps the previous module and committed source.
+- Added `TexturePool`: thread-safe byte-budgeted LRU cache for `RGBA16Float`/`RGBA32Float`, mip-level accounting, lease reuse, trim/clear, and created/reused/evicted/leased/cached/peak statistics. Duplicate cached keys are rejected so the index cannot leak.
+- Added 13 GPU test cases covering device backends, shader files/reload, invalid shader handling, pool reuse, LRU eviction, format/mip accounting, trim/clear, and concurrent leases.
+- macOS arm64 Debug and Release builds completed with `-j 6` and zero warnings; both CTest runs passed 244/244.
+- Known boundary: hot reload is polled by the caller at a frame boundary; M3.2 will own the frame loop that calls it. Dawn prints validation diagnostics for the deliberate invalid-WGSL tests.

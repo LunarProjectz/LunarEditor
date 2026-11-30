@@ -20,6 +20,10 @@
     {
       "name": "pugixml",
       "version>=": "1.16"
+    },
+    {
+      "name": "dawn",
+      "version>=": "20261111.144539"
     }
   ]
 }
