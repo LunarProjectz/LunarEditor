@@ -123,7 +123,8 @@ std::size_t componentCount(const PropValue& value)
         else if constexpr (std::is_same_v<T, glm::dvec2> || std::is_same_v<T, glm::dvec3>
                            || std::is_same_v<T, glm::dvec4>)
             return T::length();
-        return 0;
+        else
+            return 0;
     }, value);
 }
 
@@ -136,7 +137,8 @@ double channel(const PropValue& value, std::size_t component)
         else if constexpr (std::is_same_v<T, glm::dvec2> || std::is_same_v<T, glm::dvec3>
                            || std::is_same_v<T, glm::dvec4>)
             return item[static_cast<glm::length_t>(component)];
-        return 0.0;
+        else
+            return 0.0;
     }, value);
 }
 
