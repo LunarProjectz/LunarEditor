@@ -20,8 +20,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 if(MSVC)
-    add_compile_options(/W4 /WX /permissive- /Zc:__cplusplus /utf-8)
-    add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX)
+    add_compile_options(/W4 /WX /permissive- /Zc:__cplusplus /utf-8 /wd4244 /wd4267)
+    add_compile_definitions(
+        _CRT_SECURE_NO_WARNINGS
+        NOMINMAX
+        _SILENCE_CXX20_OLD_SHARED_PTR_ATOMIC_SUPPORT_DEPRECATION_WARNING)
 else()
     add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 endif()
